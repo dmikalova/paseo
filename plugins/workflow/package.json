@@ -1,8 +1,7 @@
 {
   "name": "workflow",
-  "private": true,
-  "type": "module",
   "version": "0.0.0",
+  "private": true,
   "files": [
     "paseo-plugin.json",
     "index.client.tsx",
@@ -11,6 +10,7 @@
     "server/",
     "shared/"
   ],
+  "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types server/*.test.ts"

@@ -15,7 +15,12 @@ function token(): string | null {
   }
 }
 
-async function call(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
+async function call(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<any> {
   const secret = token();
   if (!secret) throw new Error("No Notion token");
   const response = await fetch(`${API}${path}`, {
@@ -29,7 +34,8 @@ async function call(method: string, path: string, body?: unknown, signal?: Abort
     signal,
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(`Notion ${method} ${path}: ${response.status} ${text.slice(0, 300)}`);
+  if (!response.ok)
+    throw new Error(`Notion ${method} ${path}: ${response.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : null;
 }
 
@@ -54,7 +60,8 @@ export class Roadmap {
     this.schema ??= call("GET", `/data_sources/${this.dataSourceId}`)
       .then((source) => {
         const out: Record<string, string> = {};
-        for (const [name, property] of Object.entries<any>(source.properties ?? {})) out[name] = property.type;
+        for (const [name, property] of Object.entries<any>(source.properties ?? {}))
+          out[name] = property.type;
         return out;
       })
       .catch((error) => {
@@ -131,7 +138,11 @@ export class Roadmap {
   async append(pageId: string, heading: string, body: string): Promise<void> {
     await call("PATCH", `/blocks/${pageId}/children`, {
       children: [
-        { object: "block", type: "heading_3", heading_3: { rich_text: [{ text: { content: heading } }] } },
+        {
+          object: "block",
+          type: "heading_3",
+          heading_3: { rich_text: [{ text: { content: heading } }] },
+        },
         ...paragraphs(body),
       ],
     });

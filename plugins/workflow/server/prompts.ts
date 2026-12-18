@@ -70,12 +70,14 @@ Block fields:
 }
 
 export function buildPrompt(task: Task, note: string | null): string {
-  const debug = task.tier === "debug"
-    ? "Use the debugging-and-error-recovery skill. Find the root cause and prove it with a failing test before you fix it.\n"
-    : "";
-  const plan = task.tier === "feature" || task.tier === "project"
-    ? `Follow the plan in docs/plans/${slug(task)}.md.\n`
-    : "";
+  const debug =
+    task.tier === "debug"
+      ? "Use the debugging-and-error-recovery skill. Find the root cause and prove it with a failing test before you fix it.\n"
+      : "";
+  const plan =
+    task.tier === "feature" || task.tier === "project"
+      ? `Follow the plan in docs/plans/${slug(task)}.md.\n`
+      : "";
   return `You are the build stage of the workflow. TASK.md in this folder holds the task.
 ${noteLine(note)}
 ${debug}${plan}Use the incremental-implementation and test-driven-development skills. Run the check of the repo before each commit. Commit your work on this branch with conventional-commit messages.
@@ -91,7 +93,12 @@ Block fields:
 - "pr_body": the PR description in Markdown: what changed and why, and how you tested it`;
 }
 
-export function checkFailedPrompt(command: string, output: string, attempt: number, max: number): string {
+export function checkFailedPrompt(
+  command: string,
+  output: string,
+  attempt: number,
+  max: number,
+): string {
   return `The check failed (attempt ${attempt} of ${max}). Command: \`${command}\`
 
 Last lines of the output:

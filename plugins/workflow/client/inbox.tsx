@@ -1,10 +1,23 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ExternalLink, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import {
+  ExternalLink,
+  Markdown,
+  ScrollView,
+  TextInput,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { actOnTask, cardActions, listTasks, startTask, type Action, type TaskView } from "../shared/contracts";
+import {
+  actOnTask,
+  cardActions,
+  listTasks,
+  startTask,
+  type Action,
+  type TaskView,
+} from "../shared/contracts";
 
 type Theme = PluginScreenProps["theme"];
 
@@ -16,9 +29,28 @@ function makeStyles(theme: Theme, compact: boolean) {
     text: { color: c.foreground, fontSize: 14 },
     muted: { color: c.foregroundMuted, fontSize: 13 },
     label: { color: c.foregroundMuted, fontSize: 12, marginBottom: 4 },
-    card: { borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 12, gap: 8, backgroundColor: c.surface1 },
-    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8, alignItems: "center" as const },
-    chip: { borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: c.surface2 },
+    card: {
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 8,
+      padding: 12,
+      gap: 8,
+      backgroundColor: c.surface1,
+    },
+    row: {
+      flexDirection: "row" as const,
+      flexWrap: "wrap" as const,
+      gap: 8,
+      alignItems: "center" as const,
+    },
+    chip: {
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 12,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      backgroundColor: c.surface2,
+    },
     chipText: { color: c.foregroundMuted, fontSize: 12 },
     input: {
       borderWidth: 1,
@@ -29,7 +61,15 @@ function makeStyles(theme: Theme, compact: boolean) {
       backgroundColor: c.surface0,
       minHeight: 36,
     },
-    button: { borderRadius: 6, paddingHorizontal: 12, minHeight: 32, justifyContent: "center" as const, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2 },
+    button: {
+      borderRadius: 6,
+      paddingHorizontal: 12,
+      minHeight: 32,
+      justifyContent: "center" as const,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface2,
+    },
     primary: { backgroundColor: c.accent, borderColor: c.accent },
     buttonText: { color: c.foreground, fontSize: 13, fontWeight: "500" as const },
     primaryText: { color: c.accentForeground },
@@ -38,7 +78,13 @@ function makeStyles(theme: Theme, compact: boolean) {
 }
 type Styles = ReturnType<typeof makeStyles>;
 
-function Button(props: { label: string; onPress: () => void; styles: Styles; primary?: boolean; disabled?: boolean }) {
+function Button(props: {
+  label: string;
+  onPress: () => void;
+  styles: Styles;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
   const { styles } = props;
   return (
     <Pressable
@@ -139,13 +185,23 @@ function WaitCard(props: {
             }}
           />
         ))}
-        {talkTo ? <Button label="Talk" styles={styles} onPress={() => props.onTalk(talkTo)} /> : null}
+        {talkTo ? (
+          <Button label="Talk" styles={styles} onPress={() => props.onTalk(talkTo)} />
+        ) : null}
       </View>
     </View>
   );
 }
 
-function RunningRow({ task, styles, onTalk }: { task: TaskView; styles: Styles; onTalk: (agentId: string) => void }) {
+function RunningRow({
+  task,
+  styles,
+  onTalk,
+}: {
+  task: TaskView;
+  styles: Styles;
+  onTalk: (agentId: string) => void;
+}) {
   const last = task.log[task.log.length - 1];
   return (
     <View style={styles.card}>
@@ -153,7 +209,9 @@ function RunningRow({ task, styles, onTalk }: { task: TaskView; styles: Styles; 
       <Meta task={task} styles={styles} />
       {last ? <Text style={styles.muted}>{last.text}</Text> : null}
       <View style={styles.row}>
-        {task.activeAgentId ? <Button label="Open agent" styles={styles} onPress={() => onTalk(task.activeAgentId!)} /> : null}
+        {task.activeAgentId ? (
+          <Button label="Open agent" styles={styles} onPress={() => onTalk(task.activeAgentId!)} />
+        ) : null}
         <Links task={task} styles={styles} />
       </View>
     </View>
@@ -181,11 +239,23 @@ function NewTask({ styles }: { styles: Styles }) {
       <Text style={styles.heading}>New task</Text>
       <View>
         <Text style={styles.label}>What to do</Text>
-        <TextInput accessibilityLabel="What to do" value={request} onChangeText={setRequest} multiline style={[styles.input, { minHeight: 72 }]} />
+        <TextInput
+          accessibilityLabel="What to do"
+          value={request}
+          onChangeText={setRequest}
+          multiline
+          style={[styles.input, { minHeight: 72 }]}
+        />
       </View>
       <View>
         <Text style={styles.label}>Roadmap row URL (optional)</Text>
-        <TextInput accessibilityLabel="Roadmap row URL" value={notionUrl} onChangeText={setNotionUrl} autoCapitalize="none" style={styles.input} />
+        <TextInput
+          accessibilityLabel="Roadmap row URL"
+          value={notionUrl}
+          onChangeText={setNotionUrl}
+          autoCapitalize="none"
+          style={styles.input}
+        />
       </View>
       <View style={styles.row}>
         <Button
@@ -252,7 +322,11 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
       ))}
 
       <View style={styles.row}>
-        <Button label={showFinished ? "Hide finished" : "Show finished"} styles={styles} onPress={() => setShowFinished(!showFinished)} />
+        <Button
+          label={showFinished ? "Hide finished" : "Show finished"}
+          styles={styles}
+          onPress={() => setShowFinished(!showFinished)}
+        />
       </View>
       {finished.map((task) => (
         <RunningRow key={task.id} task={task} styles={styles} onTalk={talk} />

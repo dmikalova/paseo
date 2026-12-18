@@ -7,7 +7,11 @@ export async function defaultBranch(repo: string): Promise<string> {
     cwd: repo,
   });
   if (head.code === 0) return head.output.trim().replace(/^origin\//, "");
-  const remote = await mustRun("gh", ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], repo);
+  const remote = await mustRun(
+    "gh",
+    ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"],
+    repo,
+  );
   return remote || "main";
 }
 
@@ -25,11 +29,19 @@ export async function commitsAhead(dir: string, base: string): Promise<number> {
 }
 
 export async function push(dir: string, branch: string): Promise<void> {
-  await mustRun("git", ["push", "--quiet", "--set-upstream", "origin", `HEAD:refs/heads/${branch}`], dir);
+  await mustRun(
+    "git",
+    ["push", "--quiet", "--set-upstream", "origin", `HEAD:refs/heads/${branch}`],
+    dir,
+  );
 }
 
 export async function findPr(dir: string, branch: string): Promise<string | null> {
-  const result = await run("gh", ["pr", "view", branch, "--json", "url,state", "--jq", "select(.state == \"OPEN\") | .url"], { cwd: dir });
+  const result = await run(
+    "gh",
+    ["pr", "view", branch, "--json", "url,state", "--jq", 'select(.state == "OPEN") | .url'],
+    { cwd: dir },
+  );
   return result.code === 0 && result.output.trim() ? result.output.trim() : null;
 }
 
@@ -57,7 +69,12 @@ export async function createPr(
     ],
     dir,
   );
-  return output.split("\n").filter((line) => line.startsWith("https://")).pop() ?? output;
+  return (
+    output
+      .split("\n")
+      .filter((line) => line.startsWith("https://"))
+      .pop() ?? output
+  );
 }
 
 export async function mergePr(dir: string, url: string): Promise<void> {
@@ -68,8 +85,13 @@ export async function closePr(dir: string, url: string): Promise<void> {
   await mustRun("gh", ["pr", "close", url, "--delete-branch"], dir);
 }
 
-export async function prState(dir: string, url: string): Promise<"OPEN" | "MERGED" | "CLOSED" | null> {
-  const result = await run("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"], { cwd: dir });
+export async function prState(
+  dir: string,
+  url: string,
+): Promise<"OPEN" | "MERGED" | "CLOSED" | null> {
+  const result = await run("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"], {
+    cwd: dir,
+  });
   if (result.code !== 0) return null;
   const state = result.output.trim();
   return state === "OPEN" || state === "MERGED" || state === "CLOSED" ? state : null;

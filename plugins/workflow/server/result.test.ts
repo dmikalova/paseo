@@ -22,7 +22,10 @@ test("parseBlock reports a missing block as a question", () => {
 
 test("parseBlock reports bad JSON and bad fields as invalid", () => {
   assert.equal(parseBlock(`${fence}workflow\n{nope}\n${fence}`, buildResult).kind, "invalid");
-  const parsed = parseBlock(`${fence}workflow\n{"status":"ready","repo":"den","tier":"huge"}\n${fence}`, intakeResult);
+  const parsed = parseBlock(
+    `${fence}workflow\n{"status":"ready","repo":"den","tier":"huge"}\n${fence}`,
+    intakeResult,
+  );
   assert.equal(parsed.kind, "invalid");
 });
 

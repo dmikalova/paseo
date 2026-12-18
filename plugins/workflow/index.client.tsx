@@ -11,7 +11,11 @@ function InboxItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps)
       icon="Inbox"
       active={currentScreen?.screenId === "inbox"}
       onPress={() => openScreen({ screenId: "inbox" })}
-      trailing={waiting > 0 ? <Text style={{ color: theme.colors.accent, fontWeight: "600" }}>{waiting}</Text> : undefined}
+      trailing={
+        waiting > 0 ? (
+          <Text style={{ color: theme.colors.accent, fontWeight: "600" }}>{waiting}</Text>
+        ) : undefined
+      }
     />
   );
 }
@@ -19,7 +23,12 @@ function InboxItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps)
 export default function contribute(client: PluginClientContext) {
   client.addScreen({ id: "inbox", title: "Inbox", Component: Inbox });
   client.addSidebarHeaderItem({ id: "inbox", title: "Inbox", Component: InboxItem });
-  client.addSettingsScreen({ id: "workflow", title: "Workflow", icon: "Workflow", Component: WorkflowSettingsScreen });
+  client.addSettingsScreen({
+    id: "workflow",
+    title: "Workflow",
+    icon: "Workflow",
+    Component: WorkflowSettingsScreen,
+  });
   client.addCommandCenterItem({
     id: "open-inbox",
     title: "Open the workflow Inbox",

@@ -58,7 +58,9 @@ export function run(
 export async function mustRun(command: string, args: string[], cwd: string): Promise<string> {
   const result = await run(command, args, { cwd });
   if (result.code !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed (${result.code}): ${tail(result.output, 20)}`);
+    throw new Error(
+      `${command} ${args.join(" ")} failed (${result.code}): ${tail(result.output, 20)}`,
+    );
   }
   return result.output.trim();
 }

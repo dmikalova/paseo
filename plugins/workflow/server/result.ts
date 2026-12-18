@@ -64,7 +64,10 @@ export function parseBlock<T>(text: string, schema: z.ZodType<T>): Parsed<T> {
   if (raw === undefined) return { kind: "missing" };
   const result = schema.safeParse(raw);
   if (result.success) return { kind: "ok", value: result.data };
-  return { kind: "invalid", error: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  return {
+    kind: "invalid",
+    error: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
+  };
 }
 
 interface TimelineItem {
@@ -77,7 +80,8 @@ export function latestAssistantText(items: readonly TimelineItem[]): string {
   let output = "";
   for (const item of items) {
     if (item.type === "user_message") output = "";
-    else if (item.type === "assistant_message" && typeof item.text === "string") output += item.text;
+    else if (item.type === "assistant_message" && typeof item.text === "string")
+      output += item.text;
   }
   return output;
 }

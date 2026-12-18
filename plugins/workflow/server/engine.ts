@@ -26,7 +26,10 @@ import {
 } from "./result.ts";
 import { activeStage, addCost, Store, totalCost, type Task, type Wait } from "./store.ts";
 
-type Outcome = { kind: "completed" } | { kind: "failed"; error: { message: string } } | { kind: "canceled" };
+type Outcome =
+  | { kind: "completed" }
+  | { kind: "failed"; error: { message: string } }
+  | { kind: "canceled" };
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -83,7 +86,8 @@ export class Engine {
     const task = this.store.get(taskId);
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[workflow] task ${taskId}:`, message);
-    if (task) this.wait(task, { kind: "error", message: tail(message, 3), detail: message, agentId: null });
+    if (task)
+      this.wait(task, { kind: "error", message: tail(message, 3), detail: message, agentId: null });
   }
 
   // ---- Inputs -------------------------------------------------------------
@@ -123,12 +127,20 @@ export class Engine {
   onPermission(agentId: string, summary: string): void {
     const hit = this.store.byAgent(agentId);
     if (!hit || hit.task.wait) return;
-    this.wait(hit.task, { kind: "question", message: `Permission request: ${summary}`, detail: null, agentId });
+    this.wait(hit.task, {
+      kind: "question",
+      message: `Permission request: ${summary}`,
+      detail: null,
+      agentId,
+    });
   }
 
   onPermissionResolved(agentId: string): void {
     const hit = this.store.byAgent(agentId);
-    if (hit?.task.wait?.kind === "question" && hit.task.wait.message.startsWith("Permission request")) {
+    if (
+      hit?.task.wait?.kind === "question" &&
+      hit.task.wait.message.startsWith("Permission request")
+    ) {
       this.store.update(hit.task, { wait: null });
     }
   }
@@ -144,7 +156,11 @@ export class Engine {
     const text = note?.trim() || null;
     let result = { ok: true, message: "Done" };
     return this.exclusive(taskId, async () => {
-      this.store.update(task, { wait: null, pendingNote: text }, `You chose ${action}${text ? `: ${text}` : ""}`);
+      this.store.update(
+        task,
+        { wait: null, pendingNote: text },
+        `You chose ${action}${text ? `: ${text}` : ""}`,
+      );
       if (action === "deny") return this.close(task, wait.kind);
       result = { ok: true, message: await this.apply(task, wait, action, text) };
     }).then(() => result);
@@ -196,13 +212,23 @@ export class Engine {
 
   // ---- Turn handling ------------------------------------------------------
 
-  private async handleTurn(task: Task, stage: Stage, agentId: string, outcome: Outcome): Promise<void> {
+  private async handleTurn(
+    task: Task,
+    stage: Stage,
+    agentId: string,
+    outcome: Outcome,
+  ): Promise<void> {
     await this.recordCost(task, agentId);
     if (task.phase === "done" || task.phase === "closed") return;
     if (activeStage(task) !== stage || task.agents[stage] !== agentId) return;
     if (task.phase === "check") return;
     if (outcome.kind === "canceled") {
-      this.wait(task, { kind: "question", message: "You stopped the agent.", detail: null, agentId });
+      this.wait(task, {
+        kind: "question",
+        message: "You stopped the agent.",
+        detail: null,
+        agentId,
+      });
       return;
     }
     if (outcome.kind === "failed") {
@@ -231,7 +257,11 @@ export class Engine {
     if (!parsed) return;
     const settings = await this.settings();
     if (!existsSync(join(settings.workspaceRoot, parsed.repo))) {
-      await this.api().agents.ref(agentId).send(`There is no repo "${parsed.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`);
+      await this.api()
+        .agents.ref(agentId)
+        .send(
+          `There is no repo "${parsed.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`,
+        );
       return;
     }
     this.store.update(
@@ -262,7 +292,12 @@ export class Engine {
     if (!parsed) return;
     this.store.update(task, {}, "Plan done");
     if (task.tier === "project") {
-      this.wait(task, { kind: "plan", message: `Plan ready: ${task.title}`, detail: parsed.summary, agentId });
+      this.wait(task, {
+        kind: "plan",
+        message: `Plan ready: ${task.title}`,
+        detail: parsed.summary,
+        agentId,
+      });
       return;
     }
     await this.startBuild(task, null);
@@ -272,7 +307,12 @@ export class Engine {
     const parsed = await this.expect(task, agentId, text, buildResult);
     if (!parsed) return;
     if (parsed.status === "blocked") {
-      this.wait(task, { kind: "question", message: "The build is blocked.", detail: parsed.summary, agentId });
+      this.wait(task, {
+        kind: "question",
+        message: "The build is blocked.",
+        detail: parsed.summary,
+        agentId,
+      });
       return;
     }
     this.store.update(
@@ -306,35 +346,62 @@ export class Engine {
       });
       return;
     }
-    await this.sendToBuild(task, prompts.reviewFindingsPrompt(parsed.findings, attempt, settings.maxAttempts));
+    await this.sendToBuild(
+      task,
+      prompts.reviewFindingsPrompt(parsed.findings, attempt, settings.maxAttempts),
+    );
   }
 
   private async afterResearch(task: Task, agentId: string, text: string): Promise<void> {
     const parsed = await this.expect(task, agentId, text, researchResult);
     if (!parsed) return;
     this.store.update(task, { researchSummary: parsed.summary }, "Research done");
-    this.wait(task, { kind: "research", message: `Findings: ${task.title}`, detail: parsed.summary, agentId });
+    this.wait(task, {
+      kind: "research",
+      message: `Findings: ${task.title}`,
+      detail: parsed.summary,
+      agentId,
+    });
   }
 
   // Parses the stage block. A missing block is a question for the user. An
   // invalid block goes back to the agent, then to the user.
-  private async expect<T>(task: Task, agentId: string, text: string, schema: Parameters<typeof parseBlock<T>>[1]): Promise<T | null> {
+  private async expect<T>(
+    task: Task,
+    agentId: string,
+    text: string,
+    schema: Parameters<typeof parseBlock<T>>[1],
+  ): Promise<T | null> {
     const parsed: Parsed<T> = parseBlock(text, schema);
     if (parsed.kind === "ok") {
       this.blockErrors.delete(agentId);
       return parsed.value;
     }
     if (parsed.kind === "missing") {
-      this.wait(task, { kind: "question", message: firstLine(text) || "The agent waits for you.", detail: text.slice(-4000) || null, agentId });
+      this.wait(task, {
+        kind: "question",
+        message: firstLine(text) || "The agent waits for you.",
+        detail: text.slice(-4000) || null,
+        agentId,
+      });
       return null;
     }
     const errors = (this.blockErrors.get(agentId) ?? 0) + 1;
     this.blockErrors.set(agentId, errors);
     if (errors > BLOCK_RETRIES) {
-      this.wait(task, { kind: "error", message: "The agent sent an invalid workflow block.", detail: parsed.error, agentId });
+      this.wait(task, {
+        kind: "error",
+        message: "The agent sent an invalid workflow block.",
+        detail: parsed.error,
+        agentId,
+      });
       return null;
     }
-    await this.api().agents.ref(agentId).send(`The workflow block is not valid: ${parsed.error}. Send the block again with all the fields.`);
+    await this.api()
+      .agents.ref(agentId)
+      .send(
+        `The workflow block is not valid: ${parsed.error}. Send the block again with all the fields.`,
+      );
     return null;
   }
 
@@ -346,7 +413,11 @@ export class Engine {
     if (task.tier === "research") {
       this.store.update(task, { phase: "research" }, "Research started");
       await this.notion(task, { Status: "Active" });
-      await this.createAgent(task, "research", { cwd: repo, prompt: prompts.researchPrompt(task, note), background: true });
+      await this.createAgent(task, "research", {
+        cwd: repo,
+        prompt: prompts.researchPrompt(task, note),
+        background: true,
+      });
       return;
     }
 
@@ -354,26 +425,47 @@ export class Engine {
     const base = await git.defaultBranch(repo);
     const branch = await uniqueBranch(repo, task.branch ?? `task/${task.id.slice(0, 8)}`, task.id);
     const workspace = await this.api().workspaces.create({
-      source: { kind: "worktree", cwd: repo, action: "branch-off", refName: `origin/${base}`, branchName: branch },
+      source: {
+        kind: "worktree",
+        cwd: repo,
+        action: "branch-off",
+        refName: `origin/${base}`,
+        branchName: branch,
+      },
       title: task.title,
     });
     const worktree = workspace.directory ?? (await workspace.refresh())?.workspaceDirectory;
     if (!worktree) throw new Error("The new workspace has no directory");
-    this.store.update(task, { defaultBranch: base, branch, workspaceId: workspace.id, worktree }, `Worktree on ${branch}`);
+    this.store.update(
+      task,
+      { defaultBranch: base, branch, workspaceId: workspace.id, worktree },
+      `Worktree on ${branch}`,
+    );
     await git.writeTaskFile(worktree, prompts.taskFile(task));
     await this.notion(task, { Status: "Active", Branch: branch });
 
     if (task.tier === "feature" || task.tier === "project") {
       this.store.update(task, { phase: "plan" });
-      await this.createAgent(task, "plan", { workspaceId: workspace.id, prompt: prompts.planPrompt(task, note) });
+      await this.createAgent(task, "plan", {
+        workspaceId: workspace.id,
+        prompt: prompts.planPrompt(task, note),
+      });
       return;
     }
     await this.startBuild(task, note);
   }
 
   private async startBuild(task: Task, note: string | null, profile?: string): Promise<void> {
-    this.store.update(task, { phase: "build", checkAttempts: 0, reviewAttempts: 0 }, "Build started");
-    await this.createAgent(task, "build", { workspaceId: task.workspaceId!, prompt: prompts.buildPrompt(task, note), profile });
+    this.store.update(
+      task,
+      { phase: "build", checkAttempts: 0, reviewAttempts: 0 },
+      "Build started",
+    );
+    await this.createAgent(task, "build", {
+      workspaceId: task.workspaceId!,
+      prompt: prompts.buildPrompt(task, note),
+      profile,
+    });
   }
 
   private async sendToBuild(task: Task, text: string): Promise<void> {
@@ -387,7 +479,12 @@ export class Engine {
     this.store.update(task, { phase: "check" });
 
     if ((await git.isDirty(dir)) || (await git.commitsAhead(dir, task.defaultBranch!)) === 0) {
-      return this.checkFailed(task, "git status", prompts.uncommittedPrompt(), "The work is not committed.");
+      return this.checkFailed(
+        task,
+        "git status",
+        prompts.uncommittedPrompt(),
+        "The work is not committed.",
+      );
     }
     const command = checkCommand(dir);
     if (!command) {
@@ -396,16 +493,33 @@ export class Engine {
     }
     const display = `${command.command} ${command.args.join(" ")}`;
     this.store.update(task, {}, `Check: ${display}`);
-    const result = await run(command.command, command.args, { cwd: dir, timeoutMs: CHECK_TIMEOUT_MS });
+    const result = await run(command.command, command.args, {
+      cwd: dir,
+      timeoutMs: CHECK_TIMEOUT_MS,
+    });
     const output = tail(result.output, OUTPUT_LINES);
     const ok = result.code === 0;
-    this.store.update(task, { lastCheck: { command: display, ok, tail: output, at: new Date().toISOString() } }, ok ? "Check passed" : `Check failed (${result.code})`);
+    this.store.update(
+      task,
+      { lastCheck: { command: display, ok, tail: output, at: new Date().toISOString() } },
+      ok ? "Check passed" : `Check failed (${result.code})`,
+    );
     if (ok) return this.startReview(task);
     const attempt = task.checkAttempts + 1;
-    return this.checkFailed(task, display, prompts.checkFailedPrompt(display, output, attempt, settings.maxAttempts), output);
+    return this.checkFailed(
+      task,
+      display,
+      prompts.checkFailedPrompt(display, output, attempt, settings.maxAttempts),
+      output,
+    );
   }
 
-  private async checkFailed(task: Task, command: string, prompt: string, detail: string): Promise<void> {
+  private async checkFailed(
+    task: Task,
+    command: string,
+    prompt: string,
+    detail: string,
+  ): Promise<void> {
     const settings = await this.settings();
     const attempt = task.checkAttempts + 1;
     this.store.update(task, { checkAttempts: attempt });
@@ -427,28 +541,53 @@ export class Engine {
       await this.api().agents.ref(task.agents.review).send(prompts.rereviewPrompt());
       return;
     }
-    await this.createAgent(task, "review", { workspaceId: task.workspaceId!, prompt: prompts.reviewPrompt(task) });
+    await this.createAgent(task, "review", {
+      workspaceId: task.workspaceId!,
+      prompt: prompts.reviewPrompt(task),
+    });
   }
 
   private async ship(task: Task): Promise<void> {
     this.store.update(task, { phase: "ship" });
     const dir = task.worktree!;
     await git.push(dir, task.branch!);
-    const body = [task.prBody ?? task.summary ?? "", task.notionUrl ? `Roadmap: ${task.notionUrl}` : ""]
+    const body = [
+      task.prBody ?? task.summary ?? "",
+      task.notionUrl ? `Roadmap: ${task.notionUrl}` : "",
+    ]
       .filter(Boolean)
       .join("\n\n");
-    const url = task.prUrl ?? (await git.createPr(dir, {
-      base: task.defaultBranch!,
-      branch: task.branch!,
-      title: task.prTitle ?? task.title,
-      body,
-    }));
-    this.store.update(task, { phase: "merge", prUrl: url }, `PR ${task.prUrl ? "updated" : "opened"}: ${url}`);
-    await this.notion(task, { Status: "In review", PRs: url, Branch: task.branch, Cost: round(totalCost(task)) });
+    const url =
+      task.prUrl ??
+      (await git.createPr(dir, {
+        base: task.defaultBranch!,
+        branch: task.branch!,
+        title: task.prTitle ?? task.title,
+        body,
+      }));
+    this.store.update(
+      task,
+      { phase: "merge", prUrl: url },
+      `PR ${task.prUrl ? "updated" : "opened"}: ${url}`,
+    );
+    await this.notion(task, {
+      Status: "In review",
+      PRs: url,
+      Branch: task.branch,
+      Cost: round(totalCost(task)),
+    });
     this.wait(task, {
       kind: "pr",
       message: `PR ready: ${task.prTitle ?? task.title}`,
-      detail: [url, "", task.prBody ?? "", "", task.lastCheck ? `Check: ${task.lastCheck.command} passed` : ""].join("\n").trim(),
+      detail: [
+        url,
+        "",
+        task.prBody ?? "",
+        "",
+        task.lastCheck ? `Check: ${task.lastCheck.command} passed` : "",
+      ]
+        .join("\n")
+        .trim(),
       agentId: task.agents.build ?? null,
     });
   }
@@ -460,8 +599,15 @@ export class Engine {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!task.agents.build) throw error;
-      this.store.update(task, { reviewAttempts: 0, checkAttempts: 0 }, "Merge failed; the build agent rebases");
-      await this.sendToBuild(task, prompts.mergeConflictPrompt(task.defaultBranch!, tail(message, 10)));
+      this.store.update(
+        task,
+        { reviewAttempts: 0, checkAttempts: 0 },
+        "Merge failed; the build agent rebases",
+      );
+      await this.sendToBuild(
+        task,
+        prompts.mergeConflictPrompt(task.defaultBranch!, tail(message, 10)),
+      );
       return "The merge failed. The build agent rebases the branch.";
     }
     await this.finish(task, "Merged");
@@ -470,7 +616,12 @@ export class Engine {
 
   // ---- Inbox actions ------------------------------------------------------
 
-  private async apply(task: Task, wait: Wait, action: Action, note: string | null): Promise<string> {
+  private async apply(
+    task: Task,
+    wait: Wait,
+    action: Action,
+    note: string | null,
+  ): Promise<string> {
     switch (wait.kind) {
       case "tier":
         await this.startWork(task, note);
@@ -479,41 +630,73 @@ export class Engine {
         if (action === "escalate") {
           const profile = await this.stronger(task, "plan");
           this.store.update(task, { phase: "plan" });
-          await this.createAgent(task, "plan", { workspaceId: task.workspaceId!, prompt: prompts.planPrompt(task, note), profile });
+          await this.createAgent(task, "plan", {
+            workspaceId: task.workspaceId!,
+            prompt: prompts.planPrompt(task, note),
+            profile,
+          });
           return `Planning again on ${profile}`;
         }
         await this.startBuild(task, note);
         return "Build started";
       case "question":
-        await this.api().agents.ref(wait.agentId!).send(note ?? "Continue.");
+        await this.api()
+          .agents.ref(wait.agentId!)
+          .send(note ?? "Continue.");
         return "Sent";
       case "check":
-        if (action === "escalate") return this.escalateBuild(task, `The previous build agent failed the check ${task.checkAttempts} times. Last output:\n\n${task.lastCheck?.tail ?? ""}`, note);
+        if (action === "escalate")
+          return this.escalateBuild(
+            task,
+            `The previous build agent failed the check ${task.checkAttempts} times. Last output:\n\n${task.lastCheck?.tail ?? ""}`,
+            note,
+          );
         this.store.update(task, { checkAttempts: 0 });
-        await this.sendToBuild(task, `${prompts.checkFailedPrompt(task.lastCheck?.command ?? "check", task.lastCheck?.tail ?? "", 1, (await this.settings()).maxAttempts)}${note ? `\n\nNote from the user: ${note}` : ""}`);
+        await this.sendToBuild(
+          task,
+          `${prompts.checkFailedPrompt(task.lastCheck?.command ?? "check", task.lastCheck?.tail ?? "", 1, (await this.settings()).maxAttempts)}${note ? `\n\nNote from the user: ${note}` : ""}`,
+        );
         return "Sent back to the build agent";
       case "review":
         if (action === "approve") {
           await this.ship(task);
           return "Shipping";
         }
-        if (action === "escalate") return this.escalateBuild(task, `The review rejected the previous build. Findings:\n\n${wait.detail ?? ""}`, note);
+        if (action === "escalate")
+          return this.escalateBuild(
+            task,
+            `The review rejected the previous build. Findings:\n\n${wait.detail ?? ""}`,
+            note,
+          );
         this.store.update(task, { reviewAttempts: 0 });
-        await this.sendToBuild(task, prompts.reviewFindingsPrompt([note ?? "Fix the review findings."], 1, (await this.settings()).maxAttempts));
+        await this.sendToBuild(
+          task,
+          prompts.reviewFindingsPrompt(
+            [note ?? "Fix the review findings."],
+            1,
+            (await this.settings()).maxAttempts,
+          ),
+        );
         return "Sent back to the build agent";
       case "pr":
         if (action === "approve") return this.merge(task);
         this.store.update(task, { checkAttempts: 0, reviewAttempts: 0 });
-        await this.sendToBuild(task, `The user asks for changes to the PR: ${note}\n\nMake the changes and commit them. Then end with the workflow block again.`);
+        await this.sendToBuild(
+          task,
+          `The user asks for changes to the PR: ${note}\n\nMake the changes and commit them. Then end with the workflow block again.`,
+        );
         return "Sent back to the build agent";
       case "research":
         if (action === "approve") {
-          if (task.notionPageId) await this.notionAppend(task, "Research findings", task.researchSummary ?? "");
+          if (task.notionPageId)
+            await this.notionAppend(task, "Research findings", task.researchSummary ?? "");
           await this.finish(task, "Findings saved");
           return "Saved";
         }
         this.store.update(task, { phase: "research" });
-        await this.api().agents.ref(task.agents.research!).send(note ?? "Continue.");
+        await this.api()
+          .agents.ref(task.agents.research!)
+          .send(note ?? "Continue.");
         return "Sent";
       case "error":
         await this.resume(task);
@@ -523,7 +706,11 @@ export class Engine {
 
   private async escalateBuild(task: Task, context: string, note: string | null): Promise<string> {
     const profile = await this.stronger(task, "build");
-    this.store.update(task, { phase: "build", checkAttempts: 0, reviewAttempts: 0 }, `Build escalated to ${profile}`);
+    this.store.update(
+      task,
+      { phase: "build", checkAttempts: 0, reviewAttempts: 0 },
+      `Build escalated to ${profile}`,
+    );
     const prompt = `${prompts.buildPrompt(task, note)}\n\nThe branch already has work from an earlier agent. ${context}`;
     await this.createAgent(task, "build", { workspaceId: task.workspaceId!, prompt, profile });
     return `Build escalated to ${profile}`;
@@ -539,14 +726,17 @@ export class Engine {
         return this.merge(task).then(() => undefined);
       case "intake":
         if (!task.repo) {
-          await this.api().agents.ref(task.agents.intake!).send("Continue. End with the workflow block.");
+          await this.api()
+            .agents.ref(task.agents.intake!)
+            .send("Continue. End with the workflow block.");
           return;
         }
         return this.startWork(task, null);
       default: {
         const stage = activeStage(task);
         const agentId = stage ? task.agents[stage] : undefined;
-        if (agentId) await this.api().agents.ref(agentId).send("Continue. End with the workflow block.");
+        if (agentId)
+          await this.api().agents.ref(agentId).send("Continue. End with the workflow block.");
       }
     }
   }
@@ -567,9 +757,11 @@ export class Engine {
   private async end(task: Task, phase: "done" | "closed", text: string): Promise<void> {
     this.store.update(task, { phase, wait: null }, text);
     if (task.workspaceId) {
-      await this.api().workspaces.archive(task.workspaceId).catch((error: unknown) => {
-        console.error("[workflow] archive failed:", error);
-      });
+      await this.api()
+        .workspaces.archive(task.workspaceId)
+        .catch((error: unknown) => {
+          console.error("[workflow] archive failed:", error);
+        });
     }
   }
 
@@ -586,7 +778,13 @@ export class Engine {
   private async createAgent(
     task: Task,
     stage: Stage,
-    options: { prompt: string; cwd?: string; workspaceId?: string; background?: boolean; profile?: string },
+    options: {
+      prompt: string;
+      cwd?: string;
+      workspaceId?: string;
+      background?: boolean;
+      profile?: string;
+    },
   ): Promise<string> {
     const settings = await this.settings();
     const profileId = options.profile ?? settings.profiles[stage];
@@ -606,10 +804,17 @@ export class Engine {
     };
     const handle = options.workspaceId
       ? await this.api().workspaces.ref(options.workspaceId).agents.create(common)
-      : await this.api().agents.create({ ...common, cwd: options.cwd!, background: options.background });
+      : await this.api().agents.create({
+          ...common,
+          cwd: options.cwd!,
+          background: options.background,
+        });
     this.store.update(
       task,
-      { agents: { ...task.agents, [stage]: handle.id }, profiles: { ...task.profiles, [stage]: profileId } },
+      {
+        agents: { ...task.agents, [stage]: handle.id },
+        profiles: { ...task.profiles, [stage]: profileId },
+      },
       `${capitalize(stage)} agent on ${profileId}`,
     );
     return handle.id;
@@ -619,8 +824,15 @@ export class Engine {
     // The config RPC returns the daemon section of config.json.
     const { config } = await this.api().config.get();
     const found = config.agentProfiles?.find((p) => p.id === id);
-    if (!found?.model) throw new Error(`No agent profile "${id}" with a model. Check etc/paseo/agent-profiles.json.`);
-    return { provider: found.provider, model: found.model, thinkingOptionId: found.thinkingOptionId };
+    if (!found?.model)
+      throw new Error(
+        `No agent profile "${id}" with a model. Check etc/paseo/agent-profiles.json.`,
+      );
+    return {
+      provider: found.provider,
+      model: found.model,
+      thinkingOptionId: found.thinkingOptionId,
+    };
   }
 
   private async stronger(task: Task, stage: Stage): Promise<string> {
@@ -630,8 +842,12 @@ export class Engine {
   }
 
   private async lastText(agentId: string): Promise<string> {
-    const page = await this.api().agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 60 });
-    const entries = (page as unknown as { entries?: { item: { type: string; text?: unknown } }[] })?.entries ?? [];
+    const page = await this.api()
+      .agents.ref(agentId)
+      .timeline.refetch({ direction: "tail", limit: 60 });
+    const entries =
+      (page as unknown as { entries?: { item: { type: string; text?: unknown } }[] })?.entries ??
+      [];
     return latestAssistantText(entries.map((entry) => entry.item));
   }
 
@@ -666,7 +882,11 @@ export class Engine {
         await roadmap.update(task.notionPageId, values);
       } else {
         const page = await roadmap.create(values, `${task.request}\n\n${task.summary ?? ""}`);
-        this.store.update(task, { notionPageId: page.id, notionUrl: page.url }, "Roadmap row created");
+        this.store.update(
+          task,
+          { notionPageId: page.id, notionUrl: page.url },
+          "Roadmap row created",
+        );
       }
     } catch (error) {
       this.store.update(task, {}, `Roadmap sync failed: ${String(error).slice(0, 200)}`);
@@ -705,8 +925,14 @@ function listRepos(root: string): string[] {
 }
 
 async function uniqueBranch(repo: string, branch: string, taskId: string): Promise<string> {
-  const local = await run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: repo });
-  const remote = await run("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], { cwd: repo });
+  const local = await run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], {
+    cwd: repo,
+  });
+  const remote = await run(
+    "git",
+    ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`],
+    { cwd: repo },
+  );
   return local.code === 0 || remote.code === 0 ? `${branch}-${taskId.slice(0, 6)}` : branch;
 }
 
@@ -715,7 +941,13 @@ function capitalize(text: string): string {
 }
 
 function firstLine(text: string): string {
-  return text.trim().split("\n").find((line) => line.trim())?.slice(0, 200) ?? "";
+  return (
+    text
+      .trim()
+      .split("\n")
+      .find((line) => line.trim())
+      ?.slice(0, 200) ?? ""
+  );
 }
 
 function round(value: number): number {

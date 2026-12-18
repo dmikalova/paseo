@@ -1,7 +1,12 @@
 import { useSettings } from "@getpaseo/plugin/client";
 import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { Text } from "react-native";
-import { profileIds, workflowSettings, type Stage, type WorkflowSettings } from "../shared/contracts";
+import {
+  profileIds,
+  workflowSettings,
+  type Stage,
+  type WorkflowSettings,
+} from "../shared/contracts";
 
 const stages: { stage: Stage; label: string; hint: string }[] = [
   { stage: "intake", label: "Intake", hint: "Picks the repo and the tier." },
@@ -32,7 +37,9 @@ export function WorkflowSettingsScreen() {
               hint={hint}
               value={values.profiles[stage]}
               options={profileOptions}
-              onValueChange={(value) => save({ ...values, profiles: { ...values.profiles, [stage]: value } })}
+              onValueChange={(value) =>
+                save({ ...values, profiles: { ...values.profiles, [stage]: value } })
+              }
             />
           ))}
         </SettingsCard>
@@ -53,7 +60,9 @@ export function WorkflowSettingsScreen() {
               { label: "personal", value: "personal" },
               { label: "work", value: "work" },
             ]}
-            onValueChange={(value) => save({ ...values, instance: value as WorkflowSettings["instance"] })}
+            onValueChange={(value) =>
+              save({ ...values, instance: value as WorkflowSettings["instance"] })
+            }
           />
         </SettingsCard>
       </SettingsSection>
