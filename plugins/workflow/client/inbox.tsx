@@ -1,0 +1,272 @@
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
+import { ExternalLink, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { actOnTask, cardActions, listTasks, startTask, type Action, type TaskView } from "../shared/contracts";
+
+type Theme = PluginScreenProps["theme"];
+
+function makeStyles(theme: Theme, compact: boolean) {
+  const c = theme.colors;
+  return {
+    page: { padding: compact ? 12 : 24, gap: 20, backgroundColor: c.surface0 },
+    heading: { color: c.foreground, fontSize: 18, fontWeight: "600" as const },
+    text: { color: c.foreground, fontSize: 14 },
+    muted: { color: c.foregroundMuted, fontSize: 13 },
+    label: { color: c.foregroundMuted, fontSize: 12, marginBottom: 4 },
+    card: { borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 12, gap: 8, backgroundColor: c.surface1 },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8, alignItems: "center" as const },
+    chip: { borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: c.surface2 },
+    chipText: { color: c.foregroundMuted, fontSize: 12 },
+    input: {
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 6,
+      padding: 8,
+      color: c.foreground,
+      backgroundColor: c.surface0,
+      minHeight: 36,
+    },
+    button: { borderRadius: 6, paddingHorizontal: 12, minHeight: 32, justifyContent: "center" as const, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2 },
+    primary: { backgroundColor: c.accent, borderColor: c.accent },
+    buttonText: { color: c.foreground, fontSize: 13, fontWeight: "500" as const },
+    primaryText: { color: c.accentForeground },
+    disabled: { opacity: 0.4 },
+  };
+}
+type Styles = ReturnType<typeof makeStyles>;
+
+function Button(props: { label: string; onPress: () => void; styles: Styles; primary?: boolean; disabled?: boolean }) {
+  const { styles } = props;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={[styles.button, props.primary && styles.primary, props.disabled && styles.disabled]}
+    >
+      <Text style={[styles.buttonText, props.primary && styles.primaryText]}>{props.label}</Text>
+    </Pressable>
+  );
+}
+
+function Chip({ text, styles }: { text: string; styles: Styles }) {
+  return (
+    <View style={styles.chip}>
+      <Text style={styles.chipText}>{text}</Text>
+    </View>
+  );
+}
+
+function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
+  return (
+    <View style={styles.row}>
+      {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
+      {task.repo ? <Chip text={task.repo} styles={styles} /> : null}
+      <Chip text={task.phase} styles={styles} />
+      {task.activeProfile ? <Chip text={task.activeProfile} styles={styles} /> : null}
+      <Text style={styles.muted}>about ${task.costUsd.toFixed(2)}</Text>
+      {task.lastCheck ? (
+        <Text style={styles.muted}>
+          check {task.lastCheck.ok ? "passed" : "failed"} ({task.checkAttempts})
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Links({ task, styles }: { task: TaskView; styles: Styles }) {
+  if (!task.prUrl && !task.notionUrl) return null;
+  return (
+    <View style={styles.row}>
+      {task.prUrl ? (
+        <ExternalLink href={task.prUrl}>
+          <Text style={styles.text}>Open PR</Text>
+        </ExternalLink>
+      ) : null}
+      {task.notionUrl ? (
+        <ExternalLink href={task.notionUrl}>
+          <Text style={styles.text}>Roadmap row</Text>
+        </ExternalLink>
+      ) : null}
+    </View>
+  );
+}
+
+function WaitCard(props: {
+  task: TaskView;
+  styles: Styles;
+  onAct: (action: Action, note: string) => void;
+  onTalk: (agentId: string) => void;
+  busy: boolean;
+}) {
+  const { task, styles } = props;
+  const [note, setNote] = useState("");
+  const wait = task.wait!;
+  const buttons = cardActions[wait.kind];
+  const talkTo = wait.agentId ?? task.activeAgentId;
+  return (
+    <View style={styles.card}>
+      <Text style={styles.heading}>{task.title}</Text>
+      <Meta task={task} styles={styles} />
+      <Text style={styles.text}>{wait.message}</Text>
+      {wait.detail ? <Markdown>{wait.detail}</Markdown> : null}
+      <Links task={task} styles={styles} />
+      <View>
+        <Text style={styles.label}>Note (optional for most actions)</Text>
+        <TextInput
+          accessibilityLabel="Note"
+          value={note}
+          onChangeText={setNote}
+          multiline
+          style={styles.input}
+        />
+      </View>
+      <View style={styles.row}>
+        {buttons.map((button, index) => (
+          <Button
+            key={button.action}
+            label={button.label}
+            primary={index === 0}
+            styles={styles}
+            disabled={props.busy || (button.needsNote === true && note.trim() === "")}
+            onPress={() => {
+              props.onAct(button.action, note);
+              setNote("");
+            }}
+          />
+        ))}
+        {talkTo ? <Button label="Talk" styles={styles} onPress={() => props.onTalk(talkTo)} /> : null}
+      </View>
+    </View>
+  );
+}
+
+function RunningRow({ task, styles, onTalk }: { task: TaskView; styles: Styles; onTalk: (agentId: string) => void }) {
+  const last = task.log[task.log.length - 1];
+  return (
+    <View style={styles.card}>
+      <Text style={styles.text}>{task.title}</Text>
+      <Meta task={task} styles={styles} />
+      {last ? <Text style={styles.muted}>{last.text}</Text> : null}
+      <View style={styles.row}>
+        {task.activeAgentId ? <Button label="Open agent" styles={styles} onPress={() => onTalk(task.activeAgentId!)} /> : null}
+        <Links task={task} styles={styles} />
+      </View>
+    </View>
+  );
+}
+
+function NewTask({ styles }: { styles: Styles }) {
+  const start = useRpc(startTask);
+  const client = useQueryClient();
+  const toast = useToast();
+  const [request, setRequest] = useState("");
+  const [notionUrl, setNotionUrl] = useState("");
+  const mutation = useMutation({
+    mutationFn: () => start({ request: request.trim(), notionUrl: notionUrl.trim() || undefined }),
+    onSuccess: () => {
+      setRequest("");
+      setNotionUrl("");
+      toast.show("Intake started", { variant: "success" });
+      void client.invalidateQueries({ queryKey: ["workflow"] });
+    },
+    onError: (error) => toast.show(String(error), { variant: "error" }),
+  });
+  return (
+    <View style={styles.card}>
+      <Text style={styles.heading}>New task</Text>
+      <View>
+        <Text style={styles.label}>What to do</Text>
+        <TextInput accessibilityLabel="What to do" value={request} onChangeText={setRequest} multiline style={[styles.input, { minHeight: 72 }]} />
+      </View>
+      <View>
+        <Text style={styles.label}>Roadmap row URL (optional)</Text>
+        <TextInput accessibilityLabel="Roadmap row URL" value={notionUrl} onChangeText={setNotionUrl} autoCapitalize="none" style={styles.input} />
+      </View>
+      <View style={styles.row}>
+        <Button
+          label={mutation.isPending ? "Starting…" : "Start intake"}
+          primary
+          styles={styles}
+          disabled={mutation.isPending || request.trim() === ""}
+          onPress={() => mutation.mutate()}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
+  const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
+  const list = useRpc(listTasks);
+  const act = useRpc(actOnTask);
+  const client = useQueryClient();
+  const toast = useToast();
+  const [showFinished, setShowFinished] = useState(false);
+  const query = useQuery({
+    queryKey: ["workflow", "tasks", showFinished],
+    queryFn: () => list({ includeFinished: showFinished }),
+    refetchInterval: 5000,
+  });
+  const mutation = useMutation({
+    mutationFn: (input: { taskId: string; action: Action; note: string }) =>
+      act({ taskId: input.taskId, action: input.action, note: input.note.trim() || undefined }),
+    onSuccess: (result) => {
+      toast.show(result.message, { variant: result.ok ? "success" : "error" });
+      void client.invalidateQueries({ queryKey: ["workflow"] });
+    },
+    onError: (error) => toast.show(String(error), { variant: "error" }),
+  });
+  const talk = (agentId: string) => navigation?.openAgent({ agentId });
+
+  const tasks = query.data?.tasks ?? [];
+  const waiting = tasks.filter((t) => t.wait);
+  const running = tasks.filter((t) => !t.wait && t.phase !== "done" && t.phase !== "closed");
+  const finished = tasks.filter((t) => t.phase === "done" || t.phase === "closed");
+
+  return (
+    <ScrollView contentContainerStyle={styles.page}>
+      <NewTask styles={styles} />
+
+      <Text style={styles.heading}>Needs you ({waiting.length})</Text>
+      {query.isError ? <Text style={styles.text}>{String(query.error)}</Text> : null}
+      {waiting.length === 0 ? <Text style={styles.muted}>Nothing waits for you.</Text> : null}
+      {waiting.map((task) => (
+        <WaitCard
+          key={task.id}
+          task={task}
+          styles={styles}
+          busy={mutation.isPending}
+          onTalk={talk}
+          onAct={(action, note) => mutation.mutate({ taskId: task.id, action, note })}
+        />
+      ))}
+
+      <Text style={styles.heading}>Running ({running.length})</Text>
+      {running.map((task) => (
+        <RunningRow key={task.id} task={task} styles={styles} onTalk={talk} />
+      ))}
+
+      <View style={styles.row}>
+        <Button label={showFinished ? "Hide finished" : "Show finished"} styles={styles} onPress={() => setShowFinished(!showFinished)} />
+      </View>
+      {finished.map((task) => (
+        <RunningRow key={task.id} task={task} styles={styles} onTalk={talk} />
+      ))}
+    </ScrollView>
+  );
+}
+
+export function useWaitingCount(): number {
+  const list = useRpc(listTasks);
+  const query = useQuery({
+    queryKey: ["workflow", "tasks", false],
+    queryFn: () => list({ includeFinished: false }),
+    refetchInterval: 15000,
+  });
+  return (query.data?.tasks ?? []).filter((t) => t.wait).length;
+}

@@ -1,0 +1,200 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+
+export interface Wait {
+  kind: WaitKind;
+  message: string;
+  detail: string | null;
+  agentId: string | null;
+}
+
+export interface CheckResult {
+  command: string;
+  ok: boolean;
+  tail: string;
+  at: string;
+}
+
+export interface Task {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  request: string;
+  title: string;
+  tier: Tier | null;
+  repo: string | null;
+  defaultBranch: string | null;
+  branch: string | null;
+  summary: string | null;
+  acceptance: string[];
+  phase: Phase;
+  wait: Wait | null;
+  // The note from the last Inbox action, for the next stage prompt.
+  pendingNote: string | null;
+  workspaceId: string | null;
+  worktree: string | null;
+  agents: Partial<Record<Stage, string>>;
+  profiles: Partial<Record<Stage, string>>;
+  checkAttempts: number;
+  reviewAttempts: number;
+  lastCheck: CheckResult | null;
+  prTitle: string | null;
+  prBody: string | null;
+  prUrl: string | null;
+  researchSummary: string | null;
+  notionPageId: string | null;
+  notionUrl: string | null;
+  // Cost per agent. The last reported value finds a cumulative report.
+  cost: Record<string, { total: number; last: number }>;
+  log: { at: string; text: string }[];
+}
+
+const LOG_LIMIT = 50;
+
+export function stateFile(): string {
+  const home = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
+  return join(home, "workflow", "tasks.json");
+}
+
+export class Store {
+  private tasks = new Map<string, Task>();
+  private readonly file: string;
+
+  constructor(file = stateFile()) {
+    this.file = file;
+    try {
+      const rows = JSON.parse(readFileSync(file, "utf8")) as Task[];
+      for (const row of rows) this.tasks.set(row.id, row);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+
+  all(): Task[] {
+    return [...this.tasks.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  get(id: string): Task | undefined {
+    return this.tasks.get(id);
+  }
+
+  byAgent(agentId: string): { task: Task; stage: Stage } | undefined {
+    for (const task of this.tasks.values()) {
+      for (const [stage, id] of Object.entries(task.agents)) {
+        if (id === agentId) return { task, stage: stage as Stage };
+      }
+    }
+    return undefined;
+  }
+
+  create(fields: Pick<Task, "id" | "request" | "title">): Task {
+    const now = new Date().toISOString();
+    const task: Task = {
+      ...fields,
+      createdAt: now,
+      updatedAt: now,
+      tier: null,
+      repo: null,
+      defaultBranch: null,
+      branch: null,
+      summary: null,
+      acceptance: [],
+      phase: "intake",
+      wait: null,
+      pendingNote: null,
+      workspaceId: null,
+      worktree: null,
+      agents: {},
+      profiles: {},
+      checkAttempts: 0,
+      reviewAttempts: 0,
+      lastCheck: null,
+      prTitle: null,
+      prBody: null,
+      prUrl: null,
+      researchSummary: null,
+      notionPageId: null,
+      notionUrl: null,
+      cost: {},
+      log: [],
+    };
+    this.tasks.set(task.id, task);
+    this.save();
+    return task;
+  }
+
+  update(task: Task, change: Partial<Task>, logText?: string): Task {
+    Object.assign(task, change, { updatedAt: new Date().toISOString() });
+    if (logText) {
+      task.log.push({ at: task.updatedAt, text: logText });
+      if (task.log.length > LOG_LIMIT) task.log.splice(0, task.log.length - LOG_LIMIT);
+    }
+    this.save();
+    return task;
+  }
+
+  private save(): void {
+    mkdirSync(dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.all(), null, 2) + "\n");
+    renameSync(tmp, this.file);
+  }
+}
+
+export function totalCost(task: Task): number {
+  return Object.values(task.cost).reduce((sum, entry) => sum + entry.total, 0);
+}
+
+// Claude reports total_cost_usd for the session so far. A value that does not
+// grow means a new session, so it counts in full.
+export function addCost(task: Task, agentId: string, reported: number): void {
+  const entry = task.cost[agentId] ?? { total: 0, last: 0 };
+  entry.total += reported >= entry.last ? reported - entry.last : reported;
+  entry.last = reported;
+  task.cost[agentId] = entry;
+}
+
+export function activeStage(task: Task): Stage | null {
+  switch (task.phase) {
+    case "intake":
+      return "intake";
+    case "plan":
+      return "plan";
+    case "build":
+    case "check":
+      return "build";
+    case "review":
+      return "review";
+    case "research":
+      return "research";
+    default:
+      return null;
+  }
+}
+
+export function toView(task: Task): TaskView {
+  const stage = activeStage(task);
+  return {
+    id: task.id,
+    title: task.title,
+    request: task.request,
+    tier: task.tier,
+    repo: task.repo,
+    branch: task.branch,
+    phase: task.phase,
+    wait: task.wait,
+    activeAgentId: stage ? (task.agents[stage] ?? null) : null,
+    activeProfile: stage ? (task.profiles[stage] ?? null) : null,
+    workspaceId: task.workspaceId,
+    costUsd: totalCost(task),
+    checkAttempts: task.checkAttempts,
+    reviewAttempts: task.reviewAttempts,
+    lastCheck: task.lastCheck,
+    prUrl: task.prUrl,
+    notionUrl: task.notionUrl,
+    updatedAt: task.updatedAt,
+    log: task.log.slice(-10),
+  };
+}

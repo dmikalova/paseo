@@ -1,6 +1,6 @@
 # paseo
 
-The [Paseo](https://paseo.sh) image that den runs, and later the workflow plugin, the agent profiles and the shared skills.
+The [Paseo](https://paseo.sh) image that den runs, with the workflow plugin, the agent profiles and the shared skills.
 
 ## Image
 
@@ -83,6 +83,68 @@ Claude Code asks to trust each folder, and it keeps the answer per path in `~/.c
 
 - `paseo-setup` trusts each repo in `/workspace` when it clones the repo or finds it.
 - A worktree setup hook in `paseo.json` trusts each new worktree: `{"worktree": {"setup": "paseo-trust \"$PASEO_WORKTREE_PATH\""}}`. Paseo reads `paseo.json` from each project, so a repo needs this hook in its own `paseo.json`. This repo has it.
+
+## Workflow plugin
+
+[`plugins/workflow`](plugins/workflow) is a Paseo plugin. It runs each task through fixed stages and shows the work that needs you in one **Inbox** screen. Open it from the sidebar or from the Command Center (⌘K, "workflow").
+
+`paseo-setup` turns on plugins (`pluginsEnabled`) and installs the plugin as a directory source from `/usr/share/paseo/plugins/workflow` at each start. The daemon compiles the plugin when it starts, so an image update brings the new code.
+
+### Stages
+
+| Tier | Stages |
+| --- | --- |
+| Fix | intake → build → check → review → PR |
+| Debug | intake → you approve → build (root cause first) → check → review → PR |
+| Feature | intake → you approve → spec and plan → build → check → review → PR |
+| Project | intake → you approve → spec and plan → you approve the plan → build → check → review → PR |
+| Research | intake → you approve → research → you save or close the findings |
+
+- **Intake:** start a task in the Inbox. The intake agent picks the repo and the tier, and can ask you questions first. A Fix task starts at once. The other tiers wait for your approval.
+- **Spec and plan:** one session writes the spec and the plan to `docs/plans/<branch>.md` and commits it.
+- **Build:** one session writes and commits the code in a new worktree. It does not push.
+- **Check:** the plugin runs the check, not an agent: `mage ci:check` when the repo has magefiles, else `project-standards check`. A failure goes back to the build agent with the last 100 lines of output.
+- **Review:** a separate session reviews `git diff origin/<default>...HEAD`. A rejection goes back to the build agent. After a later build, the same review session reviews again.
+- **Ship:** the plugin pushes the branch and opens the PR with `gh`, assigned to you. You merge from the Inbox (`gh pr merge --squash --delete-branch`). A merge conflict goes back to the build agent. The plugin also checks the open PRs every 10 minutes, so a merge or a close on GitHub ends the task.
+
+After 3 failed checks or 3 rejected reviews, the task waits for you. Change the limit in **Settings → Plugins → Workflow**.
+
+### Stage results
+
+Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Talk**. An invalid block goes back to the agent two times, then to you.
+
+### The Inbox
+
+Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. An action with a note sends the note to the next agent. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
+
+The cost is the `total_cost_usd` that Claude reports. With the subscription token, it is the API price of the work, not a charge.
+
+### Agents
+
+- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `qwen-local`, plan `opus-high`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
+- The plugin starts its agents in the `bypassPermissions` mode, so a build does not stop for each tool call. A permission request still shows in the Inbox.
+- The intake and research agents run in background workspaces. Open them with **Talk**.
+
+### Roadmap
+
+The plugin uses the Notion API with the token that `paseo-setup` writes to `/tmp/paseo-secrets/notion-token`. The stage agents get the task in `TASK.md` in the worktree, not through Notion MCP. `TASK.md` is in the worktree's exclude file, so it is never committed.
+
+- Give a Roadmap row URL when you start a task, or the plugin makes a row after intake.
+- The plugin sets **Status** (Active, In review, Done), **Tier**, **Branch**, **PRs** and **Cost**.
+- A Research result goes to the row when you choose **Save note**.
+
+### State
+
+The plugin keeps its tasks in `~/.paseo/workflow/tasks.json`. After a restart, the plugin continues each task whose agent finished while the plugin was down.
+
+### Develop
+
+```sh
+cd plugins/workflow
+npm install
+npm run typecheck
+npm test
+```
 
 ## Containers
 

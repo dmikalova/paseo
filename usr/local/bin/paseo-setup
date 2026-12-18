@@ -137,6 +137,16 @@ config.daemon.browserTools = { ...config.daemon.browserTools, enabled: false };
 // only one tool writes to ~/.claude/skills and ~/.agents/skills.
 config.agents.skills = { ...config.agents.skills, selection: { mode: "custom", skills: [] } };
 
+// The workflow plugin from the image. The daemon compiles it at each start,
+// so an image update brings the new code. Other plugins are kept.
+config.pluginsEnabled = true;
+config.plugins ??= {};
+config.plugins.workflow = {
+  source: "directory",
+  path: "/usr/share/paseo/plugins/workflow",
+  enabled: true,
+};
+
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
 JS
   log "providers set to: ${PASEO_SETUP_PROVIDERS}"

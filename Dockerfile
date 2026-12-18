@@ -91,6 +91,9 @@ COPY --chmod=0755 usr/local/bin/ /usr/local/bin/
 # into the skills folder of each agent. See the README.
 COPY .agents/skills/ /usr/share/paseo/agents/skills/
 COPY .agents/references/ /usr/share/paseo/agents/references/
+# The workflow plugin. Paseo compiles it in memory, so it stays read-only here.
+# paseo-setup installs it as a directory source. See the README.
+COPY plugins/workflow/ /usr/share/paseo/plugins/workflow/
 
 # Start as the paseo user, not root. The upstream entrypoint then skips its
 # chown and its drop to paseo. Under rootless podman, root in the container

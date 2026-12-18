@@ -1,0 +1,57 @@
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { actOnTask, listTasks, startTask, workflowSettings } from "./shared/contracts.ts";
+import { Engine } from "./server/engine.ts";
+import { Store, toView } from "./server/store.ts";
+
+const POLL_MS = 10 * 60_000;
+
+export default function contribute(server: PluginServerContext) {
+  const settings = server.registerSettings(workflowSettings);
+  const store = new Store();
+  const engine = new Engine(store, async () => {
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error("The workflow settings are not valid");
+    return state.values;
+  });
+
+  server.handle(listTasks, ({ includeFinished }, { paseo }) => {
+    engine.attach(paseo);
+    const tasks = store
+      .all()
+      .filter((task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"));
+    return { tasks: tasks.map(toView) };
+  });
+
+  server.handle(startTask, ({ request, notionUrl }, { paseo }) => {
+    engine.attach(paseo);
+    return engine.start(request, notionUrl);
+  });
+
+  server.handle(actOnTask, ({ taskId, action, note }, { paseo }) => {
+    engine.attach(paseo);
+    return engine.act(taskId, action, note);
+  });
+
+  // Hooks time out after 30 seconds, so the work runs after they return.
+  server.on("agent.turn_ended", (event, { paseo }) => {
+    engine.attach(paseo);
+    engine.onTurnEnded(event.agent.id, event.outcome);
+  });
+
+  server.on("agent.permission_requested", (event, { paseo }) => {
+    engine.attach(paseo);
+    const request = event.request as { kind?: string; title?: string; name?: string };
+    engine.onPermission(event.agent.id, request.title ?? request.name ?? request.kind ?? "tool");
+  });
+
+  server.on("agent.permission_resolved", (event, { paseo }) => {
+    engine.attach(paseo);
+    engine.onPermissionResolved(event.agent.id);
+  });
+
+  const timer = setInterval(() => {
+    engine.poll().catch((error) => console.error("[workflow] poll failed:", error));
+  }, POLL_MS);
+
+  return () => clearInterval(timer);
+}
