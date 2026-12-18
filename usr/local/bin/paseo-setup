@@ -165,7 +165,7 @@ install_antigravity() {
     || log "antigravity cli install failed"
 }
 
-# The MCP servers that the image adds to Claude Code and agy. Each entry is
+# The MCP servers that the image adds to Claude Code. Each entry is
 # "name command variable". The setup writes the variable to
 # /tmp/paseo-secrets/<name>-token, and the command is a wrapper that reads that
 # file, so no config file holds the secret. The image owns a server only while
@@ -235,8 +235,10 @@ setup_mcp() {
     fi
     sync_mcp claude "$claude_config" "$name" "$command" "$want" ||
       log "${name} mcp setup for claude failed"
+    # agy has no tool search and loads every tool definition up front, so the
+    # image removes its own servers from agy and adds none.
     if [[ -x "${HOME}/.local/bin/agy" ]]; then
-      sync_mcp agy "$agy_config" "$name" "$command" "$want" ||
+      sync_mcp agy "$agy_config" "$name" "$command" no ||
         log "${name} mcp setup for agy failed"
     fi
   done
