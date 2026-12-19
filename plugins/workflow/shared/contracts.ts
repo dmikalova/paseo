@@ -54,7 +54,11 @@ export const cardActions: Record<WaitKind, ActionLabel[]> = {
     { action: "deny", label: "Close" },
     { action: "escalate", label: "Plan again, stronger" },
   ],
-  question: [{ action: "note", label: "Answer", needsNote: true }],
+  question: [
+    { action: "note", label: "Answer", needsNote: true },
+    { action: "approve", label: "Continue" },
+    { action: "deny", label: "Close" },
+  ],
   check: [
     { action: "approve", label: "Try again" },
     { action: "note", label: "Try again with note", needsNote: true },

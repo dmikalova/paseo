@@ -117,7 +117,7 @@ Each stage agent ends its last message with a fenced `workflow` block that holds
 
 ### The Inbox
 
-Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. An action with a note sends the note to the next agent. **Stop** on a running task asks first, then archives its agents and closes it. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
+Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. An action with a note sends the note to the next agent. **Stop** on a running task asks first, then archives its agents and closes it. **Start over** on an intake card, and **Start again** on a closed task, start a new task with the same request. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
 
 The **Inbox** row in the sidebar shows the number of tasks that wait for you, and `▶ n` for the running tasks.
 

@@ -147,6 +147,7 @@ function WaitCard(props: {
   styles: Styles;
   onAct: (action: Action, note: string) => void;
   onTalk: (agentId: string) => void;
+  onStartOver?: () => void;
   busy: boolean;
 }) {
   const { task, styles } = props;
@@ -188,6 +189,14 @@ function WaitCard(props: {
         {talkTo ? (
           <Button label="Talk" styles={styles} onPress={() => props.onTalk(talkTo)} />
         ) : null}
+        {props.onStartOver ? (
+          <Button
+            label="Start over"
+            styles={styles}
+            disabled={props.busy}
+            onPress={props.onStartOver}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -199,12 +208,14 @@ function RunningRow({
   busy,
   onTalk,
   onStop,
+  onStartAgain,
 }: {
   task: TaskView;
   styles: Styles;
   busy?: boolean;
   onTalk: (agentId: string) => void;
   onStop?: () => void;
+  onStartAgain?: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const last = task.log[task.log.length - 1];
@@ -239,6 +250,9 @@ function RunningRow({
           ) : null}
           {onStop ? (
             <Button label="Stop" styles={styles} onPress={() => setConfirming(true)} />
+          ) : null}
+          {onStartAgain ? (
+            <Button label="Start again" styles={styles} disabled={busy} onPress={onStartAgain} />
           ) : null}
           <Links task={task} styles={styles} />
         </View>
@@ -332,6 +346,22 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
     onError: (error) => toast.show(String(error), { variant: "error" }),
   });
   const talk = (agentId: string) => navigation?.openAgent({ agentId });
+  const start = useRpc(startTask);
+  // Starts a new task with the same request, and closes the old one if it is
+  // still open.
+  const restart = useMutation({
+    mutationFn: async (task: TaskView) => {
+      await start({ request: task.request, notionUrl: task.notionUrl ?? undefined });
+      if (task.phase !== "done" && task.phase !== "closed") {
+        await act({ taskId: task.id, action: "deny" });
+      }
+    },
+    onSuccess: () => {
+      toast.show("Intake started again", { variant: "success" });
+      void client.invalidateQueries({ queryKey: ["workflow"] });
+    },
+    onError: (error) => toast.show(String(error), { variant: "error" }),
+  });
 
   const tasks = query.data?.tasks ?? [];
   const waiting = tasks.filter((t) => t.wait);
@@ -350,8 +380,9 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           key={task.id}
           task={task}
           styles={styles}
-          busy={mutation.isPending}
+          busy={mutation.isPending || restart.isPending}
           onTalk={talk}
+          onStartOver={task.phase === "intake" ? () => restart.mutate(task) : undefined}
           onAct={(action, note) => mutation.mutate({ taskId: task.id, action, note })}
         />
       ))}
@@ -376,7 +407,14 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
         />
       </View>
       {finished.map((task) => (
-        <RunningRow key={task.id} task={task} styles={styles} onTalk={talk} />
+        <RunningRow
+          key={task.id}
+          task={task}
+          styles={styles}
+          busy={restart.isPending}
+          onTalk={talk}
+          onStartAgain={task.phase === "closed" ? () => restart.mutate(task) : undefined}
+        />
       ))}
     </ScrollView>
   );
