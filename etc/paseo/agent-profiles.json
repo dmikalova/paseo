@@ -15,7 +15,7 @@
     "provider": "claude",
     "model": "claude-opus-5-5",
     "thinkingOptionId": "high",
-    "notes": "Spec and plan stages."
+    "notes": "Deep spec and plan work. Not a default: pick it in the settings or with Escalate."
   },
   {
     "id": "opus-medium",
@@ -24,7 +24,7 @@
     "provider": "claude",
     "model": "claude-opus-5-5",
     "thinkingOptionId": "medium",
-    "notes": "Build, review, debug and research stages. 200k context."
+    "notes": "The default for the plan, build, review and research stages. 200k context."
   },
   {
     "id": "sonnet-medium",

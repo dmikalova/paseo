@@ -65,7 +65,7 @@ export function taskFile(task: Task): string {
   return `# ${task.title}
 
 Tier: ${task.tier}
-${task.notionUrl ? `Roadmap: ${task.notionUrl}\n` : ""}
+${task.notionUrl ? `Roadmap: <${task.notionUrl}>\n` : ""}
 ## Request
 
 ${task.request}
