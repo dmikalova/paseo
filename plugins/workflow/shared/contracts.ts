@@ -126,14 +126,14 @@ export const workflowSettings = defineSettings({
     profiles: z
       .object({
         intake: z.string().default("sonnet-medium"),
-        plan: z.string().default("opus-high"),
+        plan: z.string().default("opus-medium"),
         build: z.string().default("opus-medium"),
         review: z.string().default("opus-medium"),
         research: z.string().default("opus-medium"),
       })
       .default({
         intake: "sonnet-medium",
-        plan: "opus-high",
+        plan: "opus-medium",
         build: "opus-medium",
         review: "opus-medium",
         research: "opus-medium",

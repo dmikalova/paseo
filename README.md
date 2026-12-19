@@ -125,7 +125,7 @@ The cost is the `total_cost_usd` that Claude reports. With the subscription toke
 
 ### Agents
 
-- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-high`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
+- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-medium`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
 - The plugin starts its agents in the `bypassPermissions` mode, so a build does not stop for each tool call. A permission request still shows in the Inbox.
 - The intake and research agents run in background workspaces. Open them with **Talk**.
 
