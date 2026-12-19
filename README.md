@@ -8,6 +8,7 @@ The image starts from `ghcr.io/getpaseo/paseo` and adds these tools:
 
 - Claude Code, the agent CLI. `paseo-setup` installs the Antigravity CLI (`agy`) in the home at start-up, because it updates itself.
 - `gh`, Go, `mage`, `lefthook` and `project-standards`, for the standard project check.
+- Headless Chromium (`/usr/bin/chromium`), for the UI checks of the repos, and `chrome-devtools-mcp`. `paseo-setup` adds the `chrome-devtools` MCP server to Claude Code. Its command is `chrome-devtools-mcp-den`, a wrapper that starts the server headless, with a temporary profile, with no Chromium sandbox, and with no usage statistics.
 
 - Rootless podman with the `docker` command, so that agents can build and run containers. See [Containers](#containers).
 
@@ -32,7 +33,7 @@ All versions are pinned in the `Dockerfile`. Renovate reads the `# renovate:` co
 
 ### MCP servers that you add
 
-The script manages only the MCP servers in the `MCP_SERVERS` list of `paseo-setup`. It owns a server only while the server command is the image wrapper. It never changes or removes a server that you add with `claude mcp add` or `agy mcp add`, also if the name is the same. Claude Code keeps the server config and the OAuth credentials in the home volume, so they stay after a restart.
+The script manages only the MCP servers in the `MCP_SERVERS` and `STATIC_MCP_SERVERS` lists of `paseo-setup`. It owns a server only while the server command is the image wrapper. It never changes or removes a server that you add with `claude mcp add` or `agy mcp add`, also if the name is the same. Claude Code keeps the server config and the OAuth credentials in the home volume, so they stay after a restart.
 
 Use this for a hosted server with OAuth, for example Notion in a workspace that blocks integration tokens. Leave `NOTION_TOKEN` empty for that instance, and then run:
 
@@ -100,7 +101,8 @@ Claude Code asks to trust each folder, and it keeps the answer per path in `~/.c
 | Project | intake → you approve → spec and plan → you approve the plan → build → check → review → PR |
 | Research | intake → you approve → research → you save or close the findings |
 
-- **Intake:** start a task in the Inbox. The intake agent picks the repo and the tier, and can ask you questions first. A Fix task starts at once. The other tiers wait for your approval.
+- **Intake:** start a task in the Inbox. The intake agent picks the repo, the tier and the skills, and can ask you questions first. It changes no files. A Fix task starts at once. The other tiers wait for your approval.
+- **Skills:** each stage prompt names the Addy skills of its stage. Intake also picks focus skills for the task, for example `frontend-ui-engineering`, `browser-testing-with-devtools` or `performance-optimization`. The plan, build and review prompts name them. A UI skill also tells the agent to check the pages in Chromium. The list is `focusSkills` in [`shared/contracts.ts`](plugins/workflow/shared/contracts.ts).
 - **Spec and plan:** one session writes the spec and the plan to `docs/plans/<branch>.md` and commits it.
 - **Build:** one session writes and commits the code in a new worktree. It does not push.
 - **Check:** the plugin runs the check, not an agent: `mage ci:check` when the repo has magefiles, else `project-standards check`. A failure goes back to the build agent with the last 100 lines of output.
@@ -115,13 +117,15 @@ Each stage agent ends its last message with a fenced `workflow` block that holds
 
 ### The Inbox
 
-Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. An action with a note sends the note to the next agent. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
+Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. An action with a note sends the note to the next agent. **Stop** on a running task asks first, then archives its agents and closes it. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
+
+The **Inbox** row in the sidebar shows the number of tasks that wait for you, and `▶ n` for the running tasks.
 
 The cost is the `total_cost_usd` that Claude reports. With the subscription token, it is the API price of the work, not a charge.
 
 ### Agents
 
-- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `qwen-local`, plan `opus-high`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
+- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-high`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
 - The plugin starts its agents in the `bypassPermissions` mode, so a build does not stop for each tool call. A permission request still shows in the Inbox.
 - The intake and research agents run in background workspaces. Open them with **Talk**.
 

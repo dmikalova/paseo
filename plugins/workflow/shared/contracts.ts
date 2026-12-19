@@ -92,6 +92,21 @@ export const profileIds = [
   "gemini-flash",
 ] as const;
 
+// The Addy skills that intake can add to the plan, build and review stages,
+// with the cue that selects each one.
+export const focusSkills = {
+  "frontend-ui-engineering": "the task changes pages, templates, CSS or client scripts",
+  "browser-testing-with-devtools": "the result must be checked in a browser",
+  "performance-optimization": "the task is about speed, load time or memory",
+  "security-and-hardening": "the task touches auth, user input, secrets or external calls",
+  "api-and-interface-design": "the task adds or changes an API, a schema or a module boundary",
+  "observability-and-instrumentation": "the task adds logs, metrics, traces or alerts",
+  "deprecation-and-migration": "the task removes or migrates a feature, an API or data",
+  "documentation-and-adrs": "the task records a decision or changes public docs",
+  "ci-cd-and-automation": "the task changes CI, builds or deploys",
+} as const;
+export type FocusSkill = keyof typeof focusSkills;
+
 // Escalate moves one step up this list.
 export const escalation = ["qwen-local", "sonnet-medium", "opus-medium", "opus-high", "fable-high"];
 
@@ -106,14 +121,14 @@ export const workflowSettings = defineSettings({
     maxAttempts: z.number().int().min(1).max(10).default(3),
     profiles: z
       .object({
-        intake: z.string().default("qwen-local"),
+        intake: z.string().default("sonnet-medium"),
         plan: z.string().default("opus-high"),
         build: z.string().default("opus-medium"),
         review: z.string().default("opus-medium"),
         research: z.string().default("opus-medium"),
       })
       .default({
-        intake: "qwen-local",
+        intake: "sonnet-medium",
         plan: "opus-high",
         build: "opus-medium",
         review: "opus-medium",
@@ -132,6 +147,7 @@ const taskView = z.object({
   repo: z.string().nullable(),
   branch: z.string().nullable(),
   phase: z.enum(phases),
+  skills: z.array(z.string()),
   wait: z
     .object({
       kind: z.enum(waitKinds),

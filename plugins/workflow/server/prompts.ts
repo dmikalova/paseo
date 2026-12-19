@@ -1,13 +1,34 @@
+import { focusSkills, type FocusSkill } from "../shared/contracts.ts";
 import type { Task } from "./store.ts";
 
 const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask the question and do not add the block.`;
+
+// Names the skills that intake picked for this task, and the browser setup
+// when one of them needs a browser.
+function skillLine(task: Task): string {
+  if (!task.skills.length) return "";
+  const browser = task.skills.some(
+    (s) => s === "browser-testing-with-devtools" || s === "frontend-ui-engineering",
+  )
+    ? " Chromium is at /usr/bin/chromium, and the chrome-devtools MCP server drives it headless. Run the site locally and check the changed pages in it. Run the repo's UI check (for example a uicheck mage target) if it has one."
+    : "";
+  return `\nAlso use these skills: ${task.skills.join(", ")}.${browser}\n`;
+}
 
 function noteLine(note: string | null): string {
   return note ? `\nNote from the user: ${note}\n` : "";
 }
 
 export function intakePrompt(request: string, repos: string[], roadmapText: string | null): string {
-  return `You are the intake stage of the workflow. Do not change any files.
+  const skills = (Object.entries(focusSkills) as [FocusSkill, string][])
+    .map(([name, cue]) => `- ${name}: ${cue}`)
+    .join("\n");
+  return `You are the intake stage of the workflow. You only sort the task. You do not plan it or build it.
+
+Rules:
+- Do not create, change or delete any file. Do not run commands that change anything.
+- Do not load or follow the skills that you list in the block. The later stages use them.
+- Your answer is only the block below, or a short question to the user.
 
 Read the task below. Pick the one repo it belongs to and the tier. Look at the repo (README, AGENTS.md, recent commits) only as much as you need to decide. If the task is not clear enough to start, ask the user short questions, one message at a time.
 
@@ -34,6 +55,8 @@ Block fields:
 - "branch": a branch name such as "fix/short-name" or "feat/short-name", lowercase
 - "summary": what to do and why, in 2 to 5 sentences
 - "acceptance": a list of checks that show the task is done
+- "skills": the skills from this list that the later stages need, or []:
+${skills}
 
 If the user later changes the tier or the repo, send a new block.`;
 }
@@ -59,7 +82,7 @@ ${task.acceptance.map((a) => `- ${a}`).join("\n") || "- See the summary."}
 
 export function planPrompt(task: Task, note: string | null): string {
   return `You are the spec and plan stage of the workflow. TASK.md in this folder holds the task.
-${noteLine(note)}
+${noteLine(note)}${skillLine(task)}
 Use the spec-driven-development and planning-and-task-breakdown skills. Write the spec and the plan to docs/plans/${slug(task)}.md. Commit the plan file on this branch. Do not push. Do not write the code yet.
 
 ${BLOCK_RULE}
@@ -79,7 +102,7 @@ export function buildPrompt(task: Task, note: string | null): string {
       ? `Follow the plan in docs/plans/${slug(task)}.md.\n`
       : "";
   return `You are the build stage of the workflow. TASK.md in this folder holds the task.
-${noteLine(note)}
+${noteLine(note)}${skillLine(task)}
 ${debug}${plan}Use the incremental-implementation and test-driven-development skills. Run the check of the repo before each commit. Commit your work on this branch with conventional-commit messages.
 
 Do not push. Do not open a PR. Do not merge. After your turn, the workflow runs the check command, then a review, then pushes and opens the PR.
@@ -117,6 +140,7 @@ export function uncommittedPrompt(): string {
 export function reviewPrompt(task: Task): string {
   return `You are the review stage of the workflow. TASK.md in this folder holds the task. Do not change any files.
 
+${skillLine(task)}
 Use the code-review-and-quality skill. Review the commits on this branch against origin/${task.defaultBranch}: run \`git diff origin/${task.defaultBranch}...HEAD\`. Check correctness against TASK.md, tests, security, and simplicity. The check command already passed.
 
 Ask for changes only for real problems, not for style that the formatter owns.
@@ -165,4 +189,8 @@ Block fields:
 
 function slug(task: Task): string {
   return (task.branch ?? task.id).replace(/^[a-z]+\//, "").replace(/[^a-z0-9-]+/g, "-");
+}
+
+export function resumePrompt(): string {
+  return `The workflow restarted while you worked, and your last turn stopped. Check the state of the files and git, then continue the same stage where you left off. End with the workflow block as before.`;
 }

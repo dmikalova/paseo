@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -70,4 +70,27 @@ test("checkCommand prefers mage, then project-standards", () => {
   assert.deepEqual(checkCommand(dir), { command: "project-standards", args: ["check"] });
   mkdirSync(join(dir, "magefiles"));
   assert.deepEqual(checkCommand(dir), { command: "mage", args: ["ci:check"] });
+});
+
+test("intakeResult keeps the picked skills and defaults to none", () => {
+  const base = `"status":"ready","repo":"decks","tier":"feature","title":"t","branch":"feat/t","summary":"s"`;
+  const picked = parseBlock(
+    `${fence}workflow\n{${base},"skills":["performance-optimization"]}\n${fence}`,
+    intakeResult,
+  );
+  assert.equal(picked.kind, "ok");
+  if (picked.kind === "ok") assert.deepEqual(picked.value.skills, ["performance-optimization"]);
+  const none = parseBlock(`${fence}workflow\n{${base}}\n${fence}`, intakeResult);
+  if (none.kind === "ok") assert.deepEqual(none.value.skills, []);
+});
+
+test("Store gives old rows an empty skill list", () => {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-"));
+  const file = join(dir, "tasks.json");
+  const store = new Store(file);
+  store.create({ id: "t3", request: "r", title: "t" });
+  const rows = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>[];
+  delete rows[0].skills;
+  writeFileSync(file, JSON.stringify(rows));
+  assert.deepEqual(new Store(file).get("t3")?.skills, []);
 });

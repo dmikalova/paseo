@@ -33,14 +33,14 @@
     "provider": "claude",
     "model": "claude-sonnet-5-5",
     "thinkingOptionId": "medium",
-    "notes": "Trial: build stage at a lower cost than opus-medium. Compare the two in the validation runs."
+    "notes": "Intake stage. Trial: build stage at a lower cost than opus-medium. Compare the two in the validation runs."
   },
   {
     "id": "qwen-local",
     "name": "Qwen local",
     "provider": "local",
     "model": "qwen3:14b",
-    "notes": "Intake, and easy or repetitive build tasks. No cost. Slow on long prompts."
+    "notes": "Easy or repetitive build tasks. No cost. Slow on long prompts. Too small for intake: its 32k context fills on a long task."
   },
   {
     "id": "gemini-flash",

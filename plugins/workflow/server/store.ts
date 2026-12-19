@@ -29,6 +29,7 @@ export interface Task {
   branch: string | null;
   summary: string | null;
   acceptance: string[];
+  skills: string[];
   phase: Phase;
   wait: Wait | null;
   // The note from the last Inbox action, for the next stage prompt.
@@ -66,7 +67,8 @@ export class Store {
     this.file = file;
     try {
       const rows = JSON.parse(readFileSync(file, "utf8")) as Task[];
-      for (const row of rows) this.tasks.set(row.id, row);
+      // Rows from older versions lack the newer fields.
+      for (const row of rows) this.tasks.set(row.id, { ...row, skills: row.skills ?? [] });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -101,6 +103,7 @@ export class Store {
       branch: null,
       summary: null,
       acceptance: [],
+      skills: [],
       phase: "intake",
       wait: null,
       pendingNote: null,
@@ -184,6 +187,7 @@ export function toView(task: Task): TaskView {
     repo: task.repo,
     branch: task.branch,
     phase: task.phase,
+    skills: task.skills,
     wait: task.wait,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,

@@ -9,6 +9,8 @@ ARG TARGETARCH
 ARG CLAUDE_CODE_VERSION=2.1.310
 # renovate: datasource=npm depName=@notionhq/notion-mcp-server
 ARG NOTION_MCP_VERSION=2.5.2
+# renovate: datasource=npm depName=chrome-devtools-mcp
+ARG CHROME_DEVTOOLS_MCP_VERSION=1.17.0
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.103.2
 # renovate: datasource=golang-version depName=go
@@ -25,7 +27,8 @@ USER root
 RUN set -eux; \
     npm install -g \
       "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-      "@notionhq/notion-mcp-server@${NOTION_MCP_VERSION}"; \
+      "@notionhq/notion-mcp-server@${NOTION_MCP_VERSION}" \
+      "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"; \
     npm cache clean --force
 
 # One go install for each module: go refuses packages from different modules
@@ -56,6 +59,14 @@ RUN set -eux; \
     chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap; \
     setcap cap_setuid=ep /usr/bin/newuidmap; \
     setcap cap_setgid=ep /usr/bin/newgidmap
+
+# Headless Chromium for the UI checks of the repos (chromedp finds it on the
+# PATH) and for the chrome-devtools MCP server. The Debian package follows
+# the security updates of bookworm.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji; \
+    rm -rf /var/lib/apt/lists/*
 
 # paseo-setup installs the Antigravity CLI in ~/.local/bin.
 ENV PATH=/usr/local/go/bin:/home/paseo/go/bin:/home/paseo/.local/bin:${PATH}

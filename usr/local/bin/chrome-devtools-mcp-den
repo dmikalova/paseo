@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Start the chrome-devtools MCP server on the image's headless Chromium.
+# Each agent gets its own temporary profile. The Chromium sandbox needs user
+# namespaces that the den container may not give, so the sandbox is off: the
+# agents only open local dev servers and the public sites of the repos.
+set -euo pipefail
+
+exec chrome-devtools-mcp \
+  --headless \
+  --isolated \
+  --executablePath /usr/bin/chromium \
+  --chromeArg=--no-sandbox \
+  --no-usage-statistics \
+  --no-performance-crux \
+  "$@"

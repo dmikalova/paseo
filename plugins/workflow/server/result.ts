@@ -29,6 +29,7 @@ export const intakeResult = z.object({
   branch: z.string().regex(/^[a-z0-9][a-z0-9._/-]*$/),
   summary: z.string().min(1),
   acceptance: z.array(z.string()).default([]),
+  skills: z.array(z.string()).default([]),
 });
 
 export const planResult = z.object({

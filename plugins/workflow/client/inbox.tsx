@@ -196,27 +196,60 @@ function WaitCard(props: {
 function RunningRow({
   task,
   styles,
+  busy,
   onTalk,
+  onStop,
 }: {
   task: TaskView;
   styles: Styles;
+  busy?: boolean;
   onTalk: (agentId: string) => void;
+  onStop?: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const last = task.log[task.log.length - 1];
   return (
     <View style={styles.card}>
       <Text style={styles.text}>{task.title}</Text>
       <Meta task={task} styles={styles} />
       {last ? <Text style={styles.muted}>{last.text}</Text> : null}
-      <View style={styles.row}>
-        {task.activeAgentId ? (
-          <Button label="Open agent" styles={styles} onPress={() => onTalk(task.activeAgentId!)} />
-        ) : null}
-        <Links task={task} styles={styles} />
-      </View>
+      {confirming ? (
+        <View style={styles.row}>
+          <Text style={styles.text}>Stop this task? Its agents stop and the task closes.</Text>
+          <Button
+            label="Stop task"
+            primary
+            disabled={busy}
+            styles={styles}
+            onPress={() => {
+              setConfirming(false);
+              onStop?.();
+            }}
+          />
+          <Button label="Cancel" styles={styles} onPress={() => setConfirming(false)} />
+        </View>
+      ) : (
+        <View style={styles.row}>
+          {task.activeAgentId ? (
+            <Button
+              label="Open agent"
+              styles={styles}
+              onPress={() => onTalk(task.activeAgentId!)}
+            />
+          ) : null}
+          {onStop ? (
+            <Button label="Stop" styles={styles} onPress={() => setConfirming(true)} />
+          ) : null}
+          <Links task={task} styles={styles} />
+        </View>
+      )}
     </View>
   );
 }
+
+// The task field grows with its text up to this height, then scrolls.
+const MIN_INPUT = 72;
+const MAX_INPUT = 480;
 
 function NewTask({ styles }: { styles: Styles }) {
   const start = useRpc(startTask);
@@ -224,11 +257,13 @@ function NewTask({ styles }: { styles: Styles }) {
   const toast = useToast();
   const [request, setRequest] = useState("");
   const [notionUrl, setNotionUrl] = useState("");
+  const [inputHeight, setInputHeight] = useState(MIN_INPUT);
   const mutation = useMutation({
     mutationFn: () => start({ request: request.trim(), notionUrl: notionUrl.trim() || undefined }),
     onSuccess: () => {
       setRequest("");
       setNotionUrl("");
+      setInputHeight(MIN_INPUT);
       toast.show("Intake started", { variant: "success" });
       void client.invalidateQueries({ queryKey: ["workflow"] });
     },
@@ -244,7 +279,12 @@ function NewTask({ styles }: { styles: Styles }) {
           value={request}
           onChangeText={setRequest}
           multiline
-          style={[styles.input, { minHeight: 72 }]}
+          onContentSizeChange={(event) =>
+            setInputHeight(
+              Math.min(MAX_INPUT, Math.max(MIN_INPUT, event.nativeEvent.contentSize.height + 16)),
+            )
+          }
+          style={[styles.input, { height: inputHeight }]}
         />
       </View>
       <View>
@@ -318,7 +358,14 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
 
       <Text style={styles.heading}>Running ({running.length})</Text>
       {running.map((task) => (
-        <RunningRow key={task.id} task={task} styles={styles} onTalk={talk} />
+        <RunningRow
+          key={task.id}
+          task={task}
+          styles={styles}
+          busy={mutation.isPending}
+          onTalk={talk}
+          onStop={() => mutation.mutate({ taskId: task.id, action: "deny", note: "" })}
+        />
       ))}
 
       <View style={styles.row}>
@@ -335,12 +382,14 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
   );
 }
 
-export function useWaitingCount(): number {
+export function useTaskCounts(): { waiting: number; running: number } {
   const list = useRpc(listTasks);
   const query = useQuery({
     queryKey: ["workflow", "tasks", false],
     queryFn: () => list({ includeFinished: false }),
-    refetchInterval: 15000,
+    refetchInterval: 5000,
   });
-  return (query.data?.tasks ?? []).filter((t) => t.wait).length;
+  const tasks = query.data?.tasks ?? [];
+  const waiting = tasks.filter((t) => t.wait).length;
+  return { waiting, running: tasks.length - waiting };
 }

@@ -5,6 +5,8 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import {
   cardActions,
   escalation,
+  focusSkills,
+  type FocusSkill,
   type Action,
   type Stage,
   type WaitKind,
@@ -17,6 +19,7 @@ import * as prompts from "./prompts.ts";
 import {
   buildResult,
   intakeResult,
+  lastBlock,
   latestAssistantText,
   parseBlock,
   planResult,
@@ -149,6 +152,7 @@ export class Engine {
     const task = this.store.get(taskId);
     if (!task) return Promise.resolve({ ok: false, message: "No such task" });
     const wait = task.wait;
+    if (!wait && action === "deny") return this.stop(task);
     if (!wait) return Promise.resolve({ ok: false, message: "The task does not wait for you" });
     if (!cardActions[wait.kind].some((a) => a.action === action)) {
       return Promise.resolve({ ok: false, message: `${action} does not apply here` });
@@ -201,7 +205,13 @@ export class Engine {
       try {
         const handle = this.api().agents.ref(agentId);
         await handle.refresh();
-        if (!handle.activeTurn && !handle.pendingPermissions?.length) {
+        if (handle.activeTurn || handle.pendingPermissions?.length) continue;
+        // A restart kills a turn in progress. A task with no wait asked no
+        // question, so a missing block means that the turn was cut off.
+        if (lastBlock(await this.lastText(agentId)) === undefined) {
+          await handle.send(prompts.resumePrompt());
+          this.store.update(task, {}, "Resumed after a restart");
+        } else {
           this.onTurnEnded(agentId, { kind: "completed" });
         }
       } catch (error) {
@@ -273,6 +283,7 @@ export class Engine {
         branch: parsed.branch,
         summary: parsed.summary,
         acceptance: parsed.acceptance,
+        skills: parsed.skills.filter((s): s is FocusSkill => s in focusSkills),
       },
       `Intake: ${parsed.tier} in ${parsed.repo}`,
     );
@@ -282,7 +293,13 @@ export class Engine {
     this.wait(task, {
       kind: "tier",
       message: `${capitalize(parsed.tier)} in ${parsed.repo}: ${parsed.title}`,
-      detail: `${parsed.summary}\n\n${parsed.acceptance.map((a) => `- ${a}`).join("\n")}`.trim(),
+      detail: [
+        parsed.summary,
+        parsed.acceptance.map((a) => `- ${a}`).join("\n"),
+        task.skills.length ? `Skills: ${task.skills.join(", ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       agentId,
     });
   }
@@ -739,6 +756,24 @@ export class Engine {
           await this.api().agents.ref(agentId).send("Continue. End with the workflow block.");
       }
     }
+  }
+
+  // Stops a running task: archives its agents, then closes it like Deny.
+  private stop(task: Task): Promise<{ ok: boolean; message: string }> {
+    if (task.phase === "done" || task.phase === "closed") {
+      return Promise.resolve({ ok: false, message: "The task already ended" });
+    }
+    return this.exclusive(task.id, async () => {
+      for (const agentId of new Set(Object.values(task.agents))) {
+        if (!agentId) continue;
+        await this.api()
+          .agents.ref(agentId)
+          .archive()
+          .catch((error: unknown) => console.error("[workflow] agent archive failed:", error));
+      }
+      this.store.update(task, { wait: null }, "You stopped the task");
+      await this.close(task, task.prUrl ? "pr" : "tier");
+    }).then(() => ({ ok: true, message: "Stopped" }));
   }
 
   private async close(task: Task, kind: WaitKind): Promise<void> {

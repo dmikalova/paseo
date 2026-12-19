@@ -325,10 +325,26 @@ setup_skills() {
   done
 }
 
+# The MCP servers with no secret, for Claude Code only. agy has no tool search,
+# so the image adds no servers to agy.
+STATIC_MCP_SERVERS=(
+  "chrome-devtools chrome-devtools-mcp-den"
+)
+
+setup_static_mcp() {
+  local claude_config="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" entry name command
+  for entry in "${STATIC_MCP_SERVERS[@]}"; do
+    read -r name command <<<"$entry"
+    sync_mcp claude "$claude_config" "$name" "$command" yes ||
+      log "${name} mcp setup for claude failed"
+  done
+}
+
 setup_signing
 setup_providers
 setup_skills || log "skills setup failed"
 setup_mcp || log "mcp setup failed"
+setup_static_mcp || log "static mcp setup failed"
 # Agents get the secrets only through the MCP wrappers.
 for entry in "${MCP_SERVERS[@]}"; do
   read -r _ _ var <<<"$entry"
