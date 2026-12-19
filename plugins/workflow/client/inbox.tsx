@@ -8,8 +8,8 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, Text, View, type TextInput as NativeTextInput } from "react-native";
 import {
   actOnTask,
   cardActions,
@@ -265,19 +265,53 @@ function RunningRow({
 const MIN_INPUT = 72;
 const MAX_INPUT = 480;
 
+// On the web the TextInput ref is the textarea element.
+type WebTextArea = {
+  style: { height: string };
+  scrollHeight: number;
+  offsetHeight: number;
+  clientHeight: number;
+};
+
+// Returns the height that fits the text. On the web, the size event reports
+// the box height, not the text height, so the hook measures the textarea
+// after it shrinks to one row.
+function useFitHeight(text: string) {
+  const ref = useRef<NativeTextInput>(null);
+  const [height, setHeight] = useState(MIN_INPUT);
+  useLayoutEffect(() => {
+    if (Platform.OS !== "web") return;
+    const element = ref.current as unknown as WebTextArea | null;
+    if (!element?.style) return;
+    const previous = element.style.height;
+    element.style.height = "0px";
+    const borders = element.offsetHeight - element.clientHeight;
+    const fit = element.scrollHeight + borders;
+    element.style.height = previous;
+    setHeight(Math.min(MAX_INPUT, Math.max(MIN_INPUT, fit)));
+  }, [text]);
+  const onContentSizeChange =
+    Platform.OS === "web"
+      ? undefined
+      : (event: { nativeEvent: { contentSize: { height: number } } }) =>
+          setHeight(
+            Math.min(MAX_INPUT, Math.max(MIN_INPUT, event.nativeEvent.contentSize.height + 20)),
+          );
+  return { ref, height, onContentSizeChange };
+}
+
 function NewTask({ styles }: { styles: Styles }) {
   const start = useRpc(startTask);
   const client = useQueryClient();
   const toast = useToast();
   const [request, setRequest] = useState("");
   const [notionUrl, setNotionUrl] = useState("");
-  const [inputHeight, setInputHeight] = useState(MIN_INPUT);
+  const fit = useFitHeight(request);
   const mutation = useMutation({
     mutationFn: () => start({ request: request.trim(), notionUrl: notionUrl.trim() || undefined }),
     onSuccess: () => {
       setRequest("");
       setNotionUrl("");
-      setInputHeight(MIN_INPUT);
       toast.show("Intake started", { variant: "success" });
       void client.invalidateQueries({ queryKey: ["workflow"] });
     },
@@ -293,12 +327,9 @@ function NewTask({ styles }: { styles: Styles }) {
           value={request}
           onChangeText={setRequest}
           multiline
-          onContentSizeChange={(event) =>
-            setInputHeight(
-              Math.min(MAX_INPUT, Math.max(MIN_INPUT, event.nativeEvent.contentSize.height + 16)),
-            )
-          }
-          style={[styles.input, { height: inputHeight }]}
+          ref={fit.ref}
+          onContentSizeChange={fit.onContentSizeChange}
+          style={[styles.input, { height: fit.height }]}
         />
       </View>
       <View>
