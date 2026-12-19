@@ -131,7 +131,7 @@ The cost is the `total_cost_usd` that Claude reports. With the subscription toke
 
 ### Roadmap
 
-The plugin uses the Notion API with the token that `paseo-setup` writes to `/tmp/paseo-secrets/notion-token`. The stage agents get the task in `TASK.md` in the worktree, not through Notion MCP. `TASK.md` is in the worktree's exclude file, so it is never committed.
+The plugin uses the Notion API with the token that `paseo-setup` writes to `/tmp/paseo-secrets/notion-token`. The stage agents get the task in `TASK.md` in the git folder of the worktree (`git rev-parse --absolute-git-dir`), not through Notion MCP. That folder is outside the working tree, so the file is never committed and the repo's linters do not read it.
 
 - Give a Roadmap row URL when you start a task, or the plugin makes a row after intake.
 - The plugin sets **Status** (Active, In review, Done), **Tier**, **Branch**, **PRs** and **Cost**.

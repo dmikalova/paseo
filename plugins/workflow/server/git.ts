@@ -1,5 +1,5 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { mustRun, run } from "./exec.ts";
 
 export async function defaultBranch(repo: string): Promise<string> {
@@ -97,20 +97,9 @@ export async function prState(
   return state === "OPEN" || state === "MERGED" || state === "CLOSED" ? state : null;
 }
 
-// TASK.md holds the task for the agents. It must never be committed, so the
-// worktree's exclude file lists it.
+// TASK.md holds the task for the agents. It lives in the worktree's git
+// folder, so it is never committed and the repo's linters never read it.
 export async function writeTaskFile(worktree: string, text: string): Promise<void> {
-  writeFileSync(join(worktree, "TASK.md"), text);
-  let gitDir = await mustRun("git", ["rev-parse", "--git-common-dir"], worktree);
-  if (!isAbsolute(gitDir)) gitDir = join(worktree, gitDir);
-  const exclude = join(gitDir, "info", "exclude");
-  let current = "";
-  try {
-    current = readFileSync(exclude, "utf8");
-  } catch {
-    // No exclude file yet.
-  }
-  if (!current.split("\n").includes("/TASK.md")) {
-    appendFileSync(exclude, `${current.endsWith("\n") || current === "" ? "" : "\n"}/TASK.md\n`);
-  }
+  const gitDir = await mustRun("git", ["rev-parse", "--absolute-git-dir"], worktree);
+  writeFileSync(join(gitDir.trim(), "TASK.md"), text);
 }

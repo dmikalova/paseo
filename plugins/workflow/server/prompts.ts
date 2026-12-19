@@ -1,6 +1,9 @@
 import { focusSkills, type FocusSkill } from "../shared/contracts.ts";
 import type { Task } from "./store.ts";
 
+const TASK_FILE =
+  'The task is in TASK.md in the git folder of this worktree: run `cat "$(git rev-parse --absolute-git-dir)/TASK.md"`.';
+
 const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask the question and do not add the block.`;
 
 // Names the skills that intake picked for this task, and the browser setup
@@ -81,7 +84,7 @@ ${task.acceptance.map((a) => `- ${a}`).join("\n") || "- See the summary."}
 }
 
 export function planPrompt(task: Task, note: string | null): string {
-  return `You are the spec and plan stage of the workflow. TASK.md in this folder holds the task.
+  return `You are the spec and plan stage of the workflow. ${TASK_FILE}
 ${noteLine(note)}${skillLine(task)}
 Use the spec-driven-development and planning-and-task-breakdown skills. Write the spec and the plan to docs/plans/${slug(task)}.md. Commit the plan file on this branch. Do not push. Do not write the code yet.
 
@@ -101,7 +104,7 @@ export function buildPrompt(task: Task, note: string | null): string {
     task.tier === "feature" || task.tier === "project"
       ? `Follow the plan in docs/plans/${slug(task)}.md.\n`
       : "";
-  return `You are the build stage of the workflow. TASK.md in this folder holds the task.
+  return `You are the build stage of the workflow. ${TASK_FILE}
 ${noteLine(note)}${skillLine(task)}
 ${debug}${plan}Use the incremental-implementation and test-driven-development skills. Run the check of the repo before each commit. Commit your work on this branch with conventional-commit messages.
 
@@ -138,10 +141,10 @@ export function uncommittedPrompt(): string {
 }
 
 export function reviewPrompt(task: Task): string {
-  return `You are the review stage of the workflow. TASK.md in this folder holds the task. Do not change any files.
+  return `You are the review stage of the workflow. ${TASK_FILE} Do not change any files.
 
 ${skillLine(task)}
-Use the code-review-and-quality skill. Review the commits on this branch against origin/${task.defaultBranch}: run \`git diff origin/${task.defaultBranch}...HEAD\`. Check correctness against TASK.md, tests, security, and simplicity. The check command already passed.
+Use the code-review-and-quality skill. Review the commits on this branch against origin/${task.defaultBranch}: run \`git diff origin/${task.defaultBranch}...HEAD\`. Check correctness against the task, tests, security, and simplicity. The check command already passed.
 
 Ask for changes only for real problems, not for style that the formatter owns.
 
