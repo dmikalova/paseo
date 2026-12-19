@@ -111,6 +111,16 @@ Claude Code asks to trust each folder, and it keeps the answer per path in `~/.c
 
 After 3 failed checks or 3 rejected reviews, the task waits for you. Change the limit in **Settings → Plugins → Workflow**.
 
+### Child tasks
+
+A task can wait for child tasks. Each child task runs through its own build, check, review and PR. The parent shows as `blocked` until its children end. Children run one after another.
+
+- **Work in another repo:** a build agent that needs a change in another repo first, such as a shared library release, ends with `needs_children` and the child tasks. After you merge them, the build agent continues and updates the repo to the new versions.
+- **A Project plan:** the plan lists its child tasks in order. **Build it** starts them. The plan file ships with the first child task in the same repo. The Project is done when all children are done.
+- **A new repo:** intake can name a repo that does not exist. The first child task adds it to the `reposRepo` (default `infrastructure`), which manages the GitHub repos. After you merge that PR and CI makes the repo, the plugin clones it into `/workspace` and starts the task there.
+
+If a child task closes without a merge, the parent waits for you: **Go on anyway** or **Close**. Close on a parent also closes its children that did not start.
+
 ### Stage results
 
 Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Talk**. An invalid block goes back to the agent two times, then to you.

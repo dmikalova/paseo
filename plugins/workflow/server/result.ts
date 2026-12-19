@@ -21,6 +21,21 @@ export function lastBlock(text: string): unknown | undefined {
   }
 }
 
+// A task that the workflow runs before its parent can go on: work in
+// another repo, a new repo, or one part of a Project plan.
+export const childSpec = z.object({
+  repo: z.string().min(1),
+  tier: z.enum(["fix", "feature"]).default("fix"),
+  title: z.string().min(1),
+  branch: z.string().regex(/^[a-z0-9][a-z0-9._/-]*$/),
+  summary: z.string().min(1),
+  acceptance: z.array(z.string()).default([]),
+  skills: z.array(z.string()).default([]),
+  // A local branch in the repo that already has part of the work.
+  from_branch: z.string().optional(),
+});
+export type ChildSpec = z.output<typeof childSpec>;
+
 export const intakeResult = z.object({
   status: z.literal("ready"),
   repo: z.string().min(1),
@@ -30,16 +45,20 @@ export const intakeResult = z.object({
   summary: z.string().min(1),
   acceptance: z.array(z.string()).default([]),
   skills: z.array(z.string()).default([]),
+  new_repo: z.boolean().default(false),
+  repo_description: z.string().optional(),
 });
 
 export const planResult = z.object({
   status: z.literal("done"),
   summary: z.string().min(1),
+  children: z.array(childSpec).default([]),
 });
 
 export const buildResult = z.object({
-  status: z.enum(["done", "blocked"]),
+  status: z.enum(["done", "blocked", "needs_children"]),
   summary: z.string().min(1),
+  children: z.array(childSpec).default([]),
   pr_title: z.string().optional(),
   pr_body: z.string().optional(),
 });

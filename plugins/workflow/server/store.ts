@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import type { ChildSpec } from "./result.ts";
 
 export interface Wait {
   kind: WaitKind;
@@ -30,6 +31,16 @@ export interface Task {
   summary: string | null;
   acceptance: string[];
   skills: string[];
+  // Child tasks run first. The parent sits in the blocked phase until they
+  // end, then goes on as resumeAfter says.
+  parentId: string | null;
+  childIds: string[];
+  // A queued child starts when this sibling ends.
+  after: string | null;
+  resumeAfter: "build" | "finish" | "new-repo" | null;
+  newRepo: { name: string; description: string } | null;
+  // The child tasks of a Project plan, kept until you approve the plan.
+  planChildren: ChildSpec[];
   phase: Phase;
   wait: Wait | null;
   // The note from the last Inbox action, for the next stage prompt.
@@ -68,7 +79,18 @@ export class Store {
     try {
       const rows = JSON.parse(readFileSync(file, "utf8")) as Task[];
       // Rows from older versions lack the newer fields.
-      for (const row of rows) this.tasks.set(row.id, { ...row, skills: row.skills ?? [] });
+      for (const row of rows) {
+        this.tasks.set(row.id, {
+          ...row,
+          skills: row.skills ?? [],
+          parentId: row.parentId ?? null,
+          childIds: row.childIds ?? [],
+          after: row.after ?? null,
+          resumeAfter: row.resumeAfter ?? null,
+          newRepo: row.newRepo ?? null,
+          planChildren: row.planChildren ?? [],
+        });
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -104,6 +126,12 @@ export class Store {
       summary: null,
       acceptance: [],
       skills: [],
+      parentId: null,
+      childIds: [],
+      after: null,
+      resumeAfter: null,
+      newRepo: null,
+      planChildren: [],
       phase: "intake",
       wait: null,
       pendingNote: null,
@@ -188,6 +216,8 @@ export function toView(task: Task): TaskView {
     branch: task.branch,
     phase: task.phase,
     skills: task.skills,
+    parentId: task.parentId,
+    childIds: task.childIds,
     wait: task.wait,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,

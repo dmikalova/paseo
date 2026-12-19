@@ -13,6 +13,7 @@ export const phases = [
   "ship",
   "merge",
   "research",
+  "blocked",
   "done",
   "closed",
 ] as const;
@@ -27,6 +28,7 @@ export const waitKinds = [
   "review",
   "pr",
   "research",
+  "children",
   "error",
 ] as const;
 export type WaitKind = (typeof waitKinds)[number];
@@ -79,6 +81,10 @@ export const cardActions: Record<WaitKind, ActionLabel[]> = {
     { action: "note", label: "Ask more", needsNote: true },
     { action: "deny", label: "Close" },
   ],
+  children: [
+    { action: "approve", label: "Go on anyway" },
+    { action: "deny", label: "Close" },
+  ],
   error: [
     { action: "approve", label: "Retry" },
     { action: "deny", label: "Close" },
@@ -121,6 +127,9 @@ export const workflowSettings = defineSettings({
     workspaceRoot: z.string().default("/workspace"),
     roadmapDataSource: z.string().default("ab51f342-2ac5-468b-92c5-0c4047325e03"),
     maxAttempts: z.number().int().min(1).max(10).default(3),
+    // New repos are a change in this repo, and CI makes them in this owner.
+    reposRepo: z.string().default("infrastructure"),
+    githubOwner: z.string().default("dmikalova"),
     profiles: z
       .object({
         intake: z.string().default("sonnet-medium"),
@@ -150,6 +159,8 @@ const taskView = z.object({
   branch: z.string().nullable(),
   phase: z.enum(phases),
   skills: z.array(z.string()),
+  parentId: z.string().nullable(),
+  childIds: z.array(z.string()),
   wait: z
     .object({
       kind: z.enum(waitKinds),

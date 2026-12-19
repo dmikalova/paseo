@@ -18,6 +18,7 @@ import { pageIdFromUrl, Roadmap, type RowValues } from "./notion.ts";
 import * as prompts from "./prompts.ts";
 import {
   buildResult,
+  type ChildSpec,
   intakeResult,
   lastBlock,
   latestAssistantText,
@@ -191,6 +192,10 @@ export class Engine {
   private async recover(): Promise<void> {
     for (const task of this.store.all()) {
       if (task.phase === "done" || task.phase === "closed" || task.wait) continue;
+      if (task.phase === "blocked") {
+        this.recoverBlocked(task);
+        continue;
+      }
       if (task.phase === "check") {
         void this.exclusive(task.id, () => this.runCheck(task));
         continue;
@@ -266,7 +271,7 @@ export class Engine {
     const parsed = await this.expect(task, agentId, text, intakeResult);
     if (!parsed) return;
     const settings = await this.settings();
-    if (!existsSync(join(settings.workspaceRoot, parsed.repo))) {
+    if (!parsed.new_repo && !existsSync(join(settings.workspaceRoot, parsed.repo))) {
       await this.api()
         .agents.ref(agentId)
         .send(
@@ -284,15 +289,18 @@ export class Engine {
         summary: parsed.summary,
         acceptance: parsed.acceptance,
         skills: parsed.skills.filter((s): s is FocusSkill => s in focusSkills),
+        newRepo: parsed.new_repo
+          ? { name: parsed.repo, description: parsed.repo_description ?? parsed.title }
+          : null,
       },
-      `Intake: ${parsed.tier} in ${parsed.repo}`,
+      `Intake: ${parsed.tier} in ${parsed.new_repo ? "the new repo " : ""}${parsed.repo}`,
     );
     await this.syncRoadmapRow(task);
     // Fix tasks need no approval at intake. They first reach you at the PR.
     if (parsed.tier === "fix") return this.startWork(task, null);
     this.wait(task, {
       kind: "tier",
-      message: `${capitalize(parsed.tier)} in ${parsed.repo}: ${parsed.title}`,
+      message: `${capitalize(parsed.tier)} in ${parsed.new_repo ? "new repo " : ""}${parsed.repo}: ${parsed.title}`,
       detail: [
         parsed.summary,
         parsed.acceptance.map((a) => `- ${a}`).join("\n"),
@@ -309,10 +317,14 @@ export class Engine {
     if (!parsed) return;
     this.store.update(task, {}, "Plan done");
     if (task.tier === "project") {
+      this.store.update(task, { planChildren: parsed.children });
+      const list = parsed.children
+        .map((c, i) => `${i + 1}. ${c.tier} in ${c.repo}: ${c.title}`)
+        .join("\n");
       this.wait(task, {
         kind: "plan",
         message: `Plan ready: ${task.title}`,
-        detail: parsed.summary,
+        detail: list ? `${parsed.summary}\n\nChild tasks, in order:\n${list}` : parsed.summary,
         agentId,
       });
       return;
@@ -323,7 +335,15 @@ export class Engine {
   private async afterBuild(task: Task, agentId: string, text: string): Promise<void> {
     const parsed = await this.expect(task, agentId, text, buildResult);
     if (!parsed) return;
-    if (parsed.status === "blocked") {
+    if (parsed.status === "needs_children" && parsed.children.length) {
+      this.store.update(
+        task,
+        {},
+        `Build needs work in ${parsed.children.map((c) => c.repo).join(", ")}`,
+      );
+      return this.startChildren(task, parsed.children, "build");
+    }
+    if (parsed.status !== "done") {
       this.wait(task, {
         kind: "question",
         message: "The build is blocked.",
@@ -426,6 +446,30 @@ export class Engine {
 
   private async startWork(task: Task, note: string | null): Promise<void> {
     const settings = await this.settings();
+    if (task.newRepo && !existsSync(this.repoPath(task, settings))) {
+      if (note) this.store.update(task, { pendingNote: note });
+      return this.startChildren(
+        task,
+        [
+          {
+            repo: settings.reposRepo,
+            tier: "fix",
+            title: `Add the ${task.newRepo.name} repo`,
+            branch: `feat/repo-${task.newRepo.name}`.toLowerCase(),
+            summary: prompts.newRepoRequest(
+              task.newRepo.name,
+              task.newRepo.description,
+              settings.githubOwner,
+            ),
+            acceptance: [
+              `The ${task.newRepo.name} repo is in the GitHub config of the repo, with the same settings as the other repos`,
+            ],
+            skills: [],
+          },
+        ],
+        "new-repo",
+      );
+    }
     const repo = this.repoPath(task, settings);
     if (task.tier === "research") {
       this.store.update(task, { phase: "research" }, "Research started");
@@ -654,6 +698,14 @@ export class Engine {
           });
           return `Planning again on ${profile}`;
         }
+        {
+          const children = task.planChildren;
+          this.store.update(task, { planChildren: [] });
+          if (children.length) {
+            await this.startChildren(task, children, "finish");
+            return `Started ${children.length} child tasks`;
+          }
+        }
         await this.startBuild(task, note);
         return "Build started";
       case "question":
@@ -715,10 +767,175 @@ export class Engine {
           .agents.ref(task.agents.research!)
           .send(note ?? "Continue.");
         return "Sent";
+      case "children":
+        await this.resumeParent(task);
+        return "Going on";
       case "error":
         await this.resume(task);
         return "Retrying";
     }
+  }
+
+  // ---- Child tasks --------------------------------------------------------
+
+  // Makes the child tasks, runs them one after another, and blocks the parent.
+  private async startChildren(
+    parent: Task,
+    specs: ChildSpec[],
+    resumeAfter: NonNullable<Task["resumeAfter"]>,
+  ): Promise<void> {
+    const settings = await this.settings();
+    const children: Task[] = [];
+    // The plan of a Project ships with its first child task in the same repo.
+    const planCarrier =
+      resumeAfter === "finish"
+        ? specs.find((s) => s.repo === parent.repo && !s.from_branch)
+        : undefined;
+    if (planCarrier && parent.branch) planCarrier.from_branch = parent.branch;
+    for (const spec of specs) {
+      if (!existsSync(join(settings.workspaceRoot, spec.repo))) {
+        throw new Error(
+          `Child task "${spec.title}": there is no repo ${spec.repo} in ${settings.workspaceRoot}`,
+        );
+      }
+      const child = this.store.create({
+        id: randomUUID(),
+        request: prompts.childRequest(parent, spec),
+        title: spec.title,
+      });
+      this.store.update(
+        child,
+        {
+          tier: spec.tier,
+          repo: spec.repo,
+          branch: spec.branch,
+          summary: spec.summary,
+          acceptance: spec.acceptance,
+          skills: spec.skills.filter((s): s is FocusSkill => s in focusSkills),
+          parentId: parent.id,
+          after: children.at(-1)?.id ?? null,
+          phase: "blocked",
+        },
+        `Child task of: ${parent.title}`,
+      );
+      children.push(child);
+    }
+    this.store.update(
+      parent,
+      {
+        phase: "blocked",
+        resumeAfter,
+        childIds: [...parent.childIds, ...children.map((c) => c.id)],
+      },
+      `Waits for ${children.length} child task${children.length === 1 ? "" : "s"}: ${children.map((c) => `${c.repo}: ${c.title}`).join("; ")}`,
+    );
+    const first = children[0];
+    void this.exclusive(first.id, () => this.startChild(first));
+  }
+
+  private async startChild(child: Task): Promise<void> {
+    this.store.update(child, { phase: "intake" }, "Child task started");
+    await this.syncRoadmapRow(child);
+    await this.startWork(child, null);
+  }
+
+  // A restart can miss a child's end. Redo what that end would have done.
+  private recoverBlocked(task: Task): void {
+    if (task.after) {
+      const before = this.store.get(task.after);
+      if (before && (before.phase === "done" || before.phase === "closed"))
+        this.onChildEnded(before);
+      return;
+    }
+    if (task.childIds.length === 0) return;
+    const ended = task.childIds
+      .map((id) => this.store.get(id))
+      .filter((t): t is Task => !!t && (t.phase === "done" || t.phase === "closed"));
+    const last = ended.at(-1);
+    if (ended.length === task.childIds.length && last) this.onChildEnded(last);
+  }
+
+  // Runs after a child ends: starts the next sibling, or goes on with the
+  // parent when all children are done.
+  private onChildEnded(child: Task): void {
+    const parent = child.parentId ? this.store.get(child.parentId) : undefined;
+    if (!parent || parent.phase !== "blocked") return;
+    if (child.phase === "closed") {
+      void this.exclusive(parent.id, async () =>
+        this.wait(parent, {
+          kind: "children",
+          message: `The child task closed without a merge: ${child.repo}: ${child.title}`,
+          detail: "Go on anyway, or close this task.",
+          agentId: null,
+        }),
+      );
+      return;
+    }
+    const next = this.store.all().find((t) => t.after === child.id && t.phase === "blocked");
+    if (next) {
+      void this.exclusive(next.id, () => this.startChild(next));
+      return;
+    }
+    const open = parent.childIds
+      .map((id) => this.store.get(id))
+      .filter((t) => t && t.phase !== "done" && t.phase !== "closed");
+    if (open.length === 0) void this.exclusive(parent.id, () => this.resumeParent(parent));
+  }
+
+  private async resumeParent(parent: Task): Promise<void> {
+    const children = parent.childIds.map((id) => this.store.get(id)).filter((t): t is Task => !!t);
+    const summary = children
+      .map((c) => `- ${c.repo}: ${c.title} (${c.phase}${c.prUrl ? `, ${c.prUrl}` : ""})`)
+      .join("\n");
+    switch (parent.resumeAfter) {
+      case "build":
+        this.store.update(parent, { resumeAfter: null }, "Child tasks done; back to the build");
+        await this.sendToBuild(parent, prompts.childrenDonePrompt(summary));
+        return;
+      case "finish":
+        this.store.update(parent, { resumeAfter: null });
+        await this.finish(parent, "All child tasks done");
+        return;
+      case "new-repo":
+        this.store.update(
+          parent,
+          { resumeAfter: null, phase: "intake" },
+          "Repo PR merged; waits for the repo",
+        );
+        await this.cloneNewRepo(parent);
+        return;
+      default:
+        return;
+    }
+  }
+
+  // CI creates the repo after the infrastructure PR merges. Waits for it,
+  // clones it into the workspace root, then starts the parent's work.
+  private async cloneNewRepo(task: Task): Promise<void> {
+    const settings = await this.settings();
+    const name = task.newRepo!.name;
+    const slug = `${settings.githubOwner}/${name}`;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const view = await run("gh", ["repo", "view", slug, "--json", "name"], {
+        cwd: settings.workspaceRoot,
+        timeoutMs: 30_000,
+      });
+      if (view.code === 0) {
+        await run("gh", ["repo", "clone", slug, this.repoPath(task, settings)], {
+          cwd: settings.workspaceRoot,
+          timeoutMs: 300_000,
+        });
+        this.store.update(task, {}, `Cloned ${slug}`);
+        return this.startWork(task, task.pendingNote);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+    }
+    this.wait(task, {
+      kind: "error",
+      message: `GitHub has no repo ${slug} after 20 minutes. Check the CI of the repo PR.`,
+      detail: null,
+      agentId: null,
+    });
   }
 
   private async escalateBuild(task: Task, context: string, note: string | null): Promise<string> {
@@ -791,6 +1008,15 @@ export class Engine {
 
   private async end(task: Task, phase: "done" | "closed", text: string): Promise<void> {
     this.store.update(task, { phase, wait: null }, text);
+    if (task.parentId) this.onChildEnded(task);
+    // Queued children of a closed task never start.
+    if (phase === "closed") {
+      for (const id of task.childIds) {
+        const child = this.store.get(id);
+        if (child?.phase === "blocked")
+          this.store.update(child, { phase: "closed" }, "Parent closed");
+      }
+    }
     if (task.workspaceId) {
       await this.api()
         .workspaces.archive(task.workspaceId)

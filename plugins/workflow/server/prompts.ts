@@ -1,10 +1,21 @@
 import { focusSkills, type FocusSkill } from "../shared/contracts.ts";
+import type { ChildSpec } from "./result.ts";
 import type { Task } from "./store.ts";
 
 const TASK_FILE =
   'The task is in TASK.md in the git folder of this worktree: run `cat "$(git rev-parse --absolute-git-dir)/TASK.md"`.';
 
 const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask the question and do not add the block.`;
+
+const CHILD_FIELDS = `Each child task is an object with these fields:
+- "repo": a folder name in /workspace
+- "tier": "fix" or "feature"
+- "title": a short title in the imperative
+- "branch": a lowercase branch name such as "fix/short-name"
+- "summary": what to do and why, so that an agent with no other context can do it
+- "acceptance": a list of checks that show the child task is done
+- "skills": focus skills, or []
+- "from_branch": optional, a local branch in that repo that already has part of the work`;
 
 // Names the skills that intake picked for this task, and the browser setup
 // when one of them needs a browser.
@@ -52,7 +63,9 @@ ${BLOCK_RULE}
 
 Block fields:
 - "status": "ready"
-- "repo": the folder name from the list
+- "repo": the folder name from the list, or the name of a new repo
+- "new_repo": true only if the task needs a repo that does not exist yet, else false
+- "repo_description": for a new repo, one sentence for its GitHub description
 - "tier": one of fix, feature, project, debug, research
 - "title": a short title in the imperative, under 70 characters
 - "branch": a branch name such as "fix/short-name" or "feat/short-name", lowercase
@@ -87,12 +100,16 @@ export function planPrompt(task: Task, note: string | null): string {
   return `You are the spec and plan stage of the workflow. ${TASK_FILE}
 ${noteLine(note)}${skillLine(task)}
 Use the spec-driven-development and planning-and-task-breakdown skills. Write the spec and the plan to docs/plans/${slug(task)}.md. Commit the plan file on this branch. Do not push. Do not write the code yet.
+${task.tier === "project" ? `\nThis is a Project. Split the plan into child tasks that each make one PR, in the order that they must merge. A child task can be in another repo, for example a shared library before the repo that uses it. The workflow runs them one after another after the user approves the plan. The plan file ships with the first child task in this repo; put the code in the child tasks.\n` : ""}
 
 ${BLOCK_RULE}
 
 Block fields:
 - "status": "done"
-- "summary": the plan in short, with the file path`;
+- "summary": the plan in short, with the file path
+- "children": the child tasks in order${task.tier === "project" ? "" : ", or [] (only a Project has child tasks)"}
+
+${CHILD_FIELDS}`;
 }
 
 export function buildPrompt(task: Task, note: string | null): string {
@@ -110,13 +127,18 @@ ${debug}${plan}Use the incremental-implementation and test-driven-development sk
 
 Do not push. Do not open a PR. Do not merge. After your turn, the workflow runs the check command, then a review, then pushes and opens the PR.
 
+If the task needs a change in another repo first, for example a release of a shared library, do not ask the user and do not push it. End with the status "needs_children" and list that work in "children". You can commit a start of the work on a new local branch in that repo and give it as "from_branch". The workflow runs each child task through its own build, check, review and PR. After the user merges them, it sends you back here to finish.
+
 ${BLOCK_RULE}
 
 Block fields:
-- "status": "done", or "blocked" if you cannot finish without the user
+- "status": "done"; "needs_children" if work in another repo must merge first; or "blocked" if you cannot finish without the user
 - "summary": what you changed, in short
+- "children": for "needs_children", the child tasks in order, else []
 - "pr_title": a conventional-commit title, under 70 characters
-- "pr_body": the PR description in Markdown: what changed and why, and how you tested it`;
+- "pr_body": the PR description in Markdown: what changed and why, and how you tested it
+
+${CHILD_FIELDS}`;
 }
 
 export function checkFailedPrompt(
@@ -196,4 +218,19 @@ function slug(task: Task): string {
 
 export function resumePrompt(): string {
   return `The workflow restarted while you worked, and your last turn stopped. Check the state of the files and git, then continue the same stage where you left off. End with the workflow block as before.`;
+}
+
+export function childRequest(parent: Task, spec: ChildSpec): string {
+  const from = spec.from_branch
+    ? `\n\nThe local branch ${spec.from_branch} in this repo already has part of the work. Start by merging it into your branch.`
+    : "";
+  return `${spec.summary}${from}\n\nThis is a child task of "${parent.title}" in ${parent.repo ?? parent.newRepo?.name ?? "another repo"}. That task goes on after this one merges.`;
+}
+
+export function childrenDonePrompt(summary: string): string {
+  return `The child tasks ended:\n${summary}\n\nA merge to the default branch starts a release in most repos. Check for the new versions (for example with \`gh release list\`), update this repo to use them, and finish the task. Then end with the workflow block as before.`;
+}
+
+export function newRepoRequest(name: string, description: string, owner: string): string {
+  return `Add a new GitHub repo ${owner}/${name} with the description "${description}". Add it where this repo manages the other GitHub repos (for example the repositories map in github/${owner}/main.tf), with the same settings and topics as similar repos. Do not create the repo with gh. CI applies the change after the merge.`;
 }
