@@ -39,29 +39,27 @@ export interface ActionLabel {
   label: string;
   // The note action needs text. The other actions take an optional note.
   needsNote?: boolean;
+  // The label when the note box has text: the same action sends the note.
+  noteLabel?: string;
 }
 
 // The buttons of each Inbox card. Talk is a client action: it opens the agent.
 export const cardActions: Record<WaitKind, ActionLabel[]> = {
   tier: [
-    { action: "approve", label: "Start" },
-    { action: "note", label: "Start with note", needsNote: true },
+    { action: "approve", label: "Start", noteLabel: "Start with note" },
     { action: "deny", label: "Close" },
   ],
   plan: [
-    { action: "approve", label: "Build it" },
-    { action: "note", label: "Build with note", needsNote: true },
+    { action: "approve", label: "Build it", noteLabel: "Build it with note" },
     { action: "deny", label: "Close" },
     { action: "escalate", label: "Plan again, stronger" },
   ],
   question: [
-    { action: "note", label: "Answer", needsNote: true },
-    { action: "approve", label: "Continue" },
+    { action: "approve", label: "Continue", noteLabel: "Answer" },
     { action: "deny", label: "Close" },
   ],
   check: [
-    { action: "approve", label: "Try again" },
-    { action: "note", label: "Try again with note", needsNote: true },
+    { action: "approve", label: "Try again", noteLabel: "Try again with note" },
     { action: "escalate", label: "Escalate build" },
     { action: "deny", label: "Close" },
   ],

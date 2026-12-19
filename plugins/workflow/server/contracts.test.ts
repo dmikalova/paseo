@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { workflowSettings } from "../shared/contracts.ts";
+import { cardActions, workflowSettings } from "../shared/contracts.ts";
 
 test("every stage but intake defaults to Opus medium", () => {
   const expected = {
@@ -12,4 +12,12 @@ test("every stage but intake defaults to Opus medium", () => {
   };
   assert.deepEqual(workflowSettings.schema.parse({}).profiles, expected);
   assert.deepEqual(workflowSettings.schema.parse({ profiles: {} }).profiles, expected);
+});
+
+test("a card has no separate note button for an action that takes a note", () => {
+  for (const kind of ["tier", "plan", "question", "check"] as const) {
+    const buttons = cardActions[kind];
+    assert.ok(!buttons.some((b) => b.action === "note"), kind);
+    assert.ok(buttons[0].noteLabel, kind);
+  }
 });

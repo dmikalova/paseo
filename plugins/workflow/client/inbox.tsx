@@ -163,7 +163,7 @@ function WaitCard(props: {
       {wait.detail ? <Markdown>{wait.detail}</Markdown> : null}
       <Links task={task} styles={styles} />
       <View>
-        <Text style={styles.label}>Note (optional for most actions)</Text>
+        <Text style={styles.label}>Note (sent with the action you choose)</Text>
         <TextInput
           accessibilityLabel="Note"
           value={note}
@@ -176,7 +176,7 @@ function WaitCard(props: {
         {buttons.map((button, index) => (
           <Button
             key={button.action}
-            label={button.label}
+            label={note.trim() && button.noteLabel ? button.noteLabel : button.label}
             primary={index === 0}
             styles={styles}
             disabled={props.busy || (button.needsNote === true && note.trim() === "")}
