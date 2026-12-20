@@ -127,6 +127,16 @@ Each stage agent ends its last message with a fenced `workflow` block that holds
 
 ### The Inbox
 
+The Inbox shows one task that needs you at a time, as a card at the top: **Needs you · 1 of n**. When you act on it, the next task comes in. A new task that starts to wait never takes the place of the card. The other waiting tasks show under the New task form as **Up next** rows, with no action buttons. You act on a task when it is the card. Running tasks follow, newest first, and then **Show finished**.
+
+The queue puts work that is close to done before new work:
+
+1. **Blocked:** a question from an agent, an error, or a child task that closed without a merge.
+2. **Finish:** a PR, a review, a failed check or research findings.
+3. **Start:** a tier or a plan to approve.
+
+In each group, the task that waited longest comes first. **Later** puts the card at the back of the queue, behind every task that you did not put off, and the next task comes in. Tasks that you put off come back in the order you put them off, and show a **Later** chip in Up next. Later does not tell the agent anything, and the task still counts as waiting. The server keeps the card and the queue in `tasks.json`, so every device shows the same card, after a reload and after a restart.
+
 Each card shows the task, the tier, the repo, the stage, the profile, the cost so far, and the last check result. The actions depend on what the task waits for: for example **Start**, **Build it**, **Try again**, **Merge**, **Send back** or **Close**. Text in the note box goes with the action that you choose, and the main button shows it, for example **Build it with note**. **Send back**, **Fix with note** and **Ask more** need a note. **Stop** on a running task asks first, then archives its agents and closes it. **Start over** on an intake card, and **Start again** on a closed task, start a new task with the same request. **Escalate** runs the stage again on the next profile in this list: `qwen-local`, `sonnet-medium`, `opus-medium`, `opus-high`, `fable-high`. **Talk** opens the agent.
 
 The **Inbox** row in the sidebar shows the number of tasks that wait for you, and `▶ n` for the running tasks.

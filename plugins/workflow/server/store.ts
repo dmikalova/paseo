@@ -106,8 +106,12 @@ export class Store {
     }
   }
 
+  // Newest first by creation, so a log line or a cost update does not move a
+  // task in the Inbox.
   all(): Task[] {
-    return [...this.tasks.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return [...this.tasks.values()].sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
+    );
   }
 
   get(id: string): Task | undefined {

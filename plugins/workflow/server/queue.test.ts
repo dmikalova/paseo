@@ -173,3 +173,13 @@ test("a wait that clears also clears the skip", () => {
   store.update(task, { wait: null });
   assert.equal(task.skippedAt, null);
 });
+
+test("the task list keeps its order when a task logs a line", () => {
+  const store = new Store(tempFile());
+  const a = store.create({ id: "a", request: "a", title: "a" });
+  a.createdAt = minutesAgo(2);
+  const b = store.create({ id: "b", request: "b", title: "b" });
+  b.createdAt = minutesAgo(1);
+  store.update(a, {}, "a log line");
+  assert.deepEqual(ids(store.all()), ["b", "a"]);
+});
