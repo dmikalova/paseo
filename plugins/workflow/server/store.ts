@@ -44,6 +44,10 @@ export interface Task {
   planChildren: ChildSpec[];
   phase: Phase;
   wait: Wait | null;
+  // When the current wait started. A new wait on a waiting task keeps it.
+  waitingSince: string | null;
+  // The Inbox shows this waiting task as its card until the wait clears.
+  focused: boolean;
   // The note from the last Inbox action, for the next stage prompt.
   pendingNote: string | null;
   workspaceId: string | null;
@@ -90,6 +94,8 @@ export class Store {
           resumeAfter: row.resumeAfter ?? null,
           newRepo: row.newRepo ?? null,
           planChildren: row.planChildren ?? [],
+          waitingSince: row.waitingSince ?? (row.wait ? row.updatedAt : null),
+          focused: row.focused ?? false,
         });
       }
     } catch (error) {
@@ -135,6 +141,8 @@ export class Store {
       planChildren: [],
       phase: "intake",
       wait: null,
+      waitingSince: null,
+      focused: false,
       pendingNote: null,
       workspaceId: null,
       worktree: null,
@@ -159,6 +167,10 @@ export class Store {
 
   update(task: Task, change: Partial<Task>, logText?: string): Task {
     Object.assign(task, change, { updatedAt: new Date().toISOString() });
+    // Every path that sets or clears a wait comes through here, so the queue
+    // fields follow the wait in one place.
+    if (!task.wait) Object.assign(task, { waitingSince: null, focused: false });
+    else task.waitingSince ??= task.updatedAt;
     if (logText) {
       task.log.push({ at: task.updatedAt, text: logText });
       if (task.log.length > LOG_LIMIT) task.log.splice(0, task.log.length - LOG_LIMIT);

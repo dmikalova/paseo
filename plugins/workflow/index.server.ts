@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { actOnTask, listTasks, startTask, workflowSettings } from "./shared/contracts.ts";
 import { Engine } from "./server/engine.ts";
+import { pin } from "./server/queue.ts";
 import { Store, toView } from "./server/store.ts";
 
 const POLL_MS = 10 * 60_000;
@@ -16,10 +17,11 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(listTasks, ({ includeFinished }, { paseo }) => {
     engine.attach(paseo);
+    const queue = pin(store);
     const tasks = store
       .all()
       .filter((task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"));
-    return { tasks: tasks.map(toView) };
+    return { tasks: tasks.map(toView), queue };
   });
 
   server.handle(startTask, ({ request, notionUrl }, { paseo }) => {
