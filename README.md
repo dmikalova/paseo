@@ -141,6 +141,8 @@ The cost is the `total_cost_usd` that Claude reports. With the subscription toke
 
 ### Roadmap
 
+The stage agents write their summaries and questions for the Inbox, like a chat reply: Markdown sections, with the context, options and a recommendation for each question. A plan card has a "Decisions for you" section; answer it in the note when you approve the plan. The Inbox puts file paths in code format, because Paseo otherwise links names such as `plan.md` to pages that do not exist.
+
 The plugin uses the Notion API with the token that `paseo-setup` writes to `/tmp/paseo-secrets/notion-token`. The stage agents get the task in `TASK.md` in the git folder of the worktree (`git rev-parse --absolute-git-dir`), not through Notion MCP. That folder is outside the working tree, so the file is never committed and the repo's linters do not read it.
 
 - Give a Roadmap row URL when you start a task, or the plugin makes a row after intake.

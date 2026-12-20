@@ -324,7 +324,7 @@ export class Engine {
       this.wait(task, {
         kind: "plan",
         message: `Plan ready: ${task.title}`,
-        detail: list ? `${parsed.summary}\n\nChild tasks, in order:\n${list}` : parsed.summary,
+        detail: list ? `${parsed.summary}\n\n### Child tasks, in order\n\n${list}` : parsed.summary,
         agentId,
       });
       return;

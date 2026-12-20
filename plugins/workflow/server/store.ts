@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import { inboxMarkdown } from "./markdown.ts";
 import type { ChildSpec } from "./result.ts";
 
 export interface Wait {
@@ -218,7 +219,7 @@ export function toView(task: Task): TaskView {
     skills: task.skills,
     parentId: task.parentId,
     childIds: task.childIds,
-    wait: task.wait,
+    wait: task.wait?.detail ? { ...task.wait, detail: inboxMarkdown(task.wait.detail) } : task.wait,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,
     workspaceId: task.workspaceId,

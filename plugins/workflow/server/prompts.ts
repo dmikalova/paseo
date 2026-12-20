@@ -5,7 +5,11 @@ import type { Task } from "./store.ts";
 const TASK_FILE =
   'The task is in TASK.md in the git folder of this worktree: run `cat "$(git rev-parse --absolute-git-dir)/TASK.md"`.';
 
-const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask the question and do not add the block.`;
+const USER_TEXT = `The user reads your summary and your questions in the Paseo Inbox, like a chat reply. They do not open the repo or the plan file, so put everything that they need in the text itself. Write Markdown: short "###" sections, short bullet lists, and blank lines between blocks. Put file paths in backticks. Do not link to files.`;
+
+const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask and do not add the block. For each question, give the context that the user needs to answer it without other reading, the options with the trade-off of each, and your recommendation.
+
+${USER_TEXT}`;
 
 const CHILD_FIELDS = `Each child task is an object with these fields:
 - "repo": a folder name in /workspace
@@ -106,7 +110,12 @@ ${BLOCK_RULE}
 
 Block fields:
 - "status": "done"
-- "summary": the plan in short, with the file path
+- "summary": the plan for the user, in Markdown, with these sections:
+  - "### What changes": 3 to 6 bullets.
+  - "### How": the main steps, one line each.${task.tier === "project" ? " Do not list the child tasks here: the workflow shows them." : ""}
+  - "### Decisions for you": one bullet per open question. Give the question in bold, one or two sentences of context, the options with the trade-off of each, and your recommendation. The user answers in a note when they approve the plan, and your recommendation stands if they do not. Write "None." if there are no open questions.
+  - "### Risks": only real risks, or leave the section out.
+  Do not send the user to the plan file.
 - "children": the child tasks in order${task.tier === "project" ? "" : ", or [] (only a Project has child tasks)"}
 
 ${CHILD_FIELDS}`;
@@ -133,7 +142,7 @@ ${BLOCK_RULE}
 
 Block fields:
 - "status": "done"; "needs_children" if work in another repo must merge first; or "blocked" if you cannot finish without the user
-- "summary": what you changed, in short
+- "summary": what you changed, in short; for "blocked", what blocks you and your questions, with the context, options and recommendation for each
 - "children": for "needs_children", the child tasks in order, else []
 - "pr_title": a conventional-commit title, under 70 characters
 - "pr_body": the PR description in Markdown: what changed and why, and how you tested it
