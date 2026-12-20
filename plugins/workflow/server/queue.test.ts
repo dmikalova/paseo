@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { WaitKind } from "../shared/contracts.ts";
-import { order, pin } from "./queue.ts";
+import { order, pin, skip } from "./queue.ts";
 import { Store, type Task } from "./store.ts";
 
 function tempFile(): string {
@@ -110,11 +110,66 @@ test("older rows load, and a waiting row gets its wait time from updatedAt", () 
   for (const row of rows) {
     delete row.waitingSince;
     delete row.focused;
+    delete row.skippedAt;
   }
   writeFileSync(file, JSON.stringify(rows));
   const old = new Store(file);
   const a = old.get("a")!;
   assert.equal(a.waitingSince, a.updatedAt);
   assert.equal(a.focused, false);
+  assert.equal(a.skippedAt, null);
   assert.equal(old.get("d")!.waitingSince, null);
+});
+
+test("Later moves the task behind every task that was not put off", () => {
+  const store = new Store(tempFile());
+  waiting(store, "a", "tier", minutesAgo(30));
+  waiting(store, "b", "plan", minutesAgo(20));
+  waiting(store, "c", "pr", minutesAgo(10));
+  pin(store);
+  assert.equal(skip(store, "c"), true);
+  assert.deepEqual(pin(store), ["a", "b", "c"]);
+  assert.ok(store.get("c")!.skippedAt);
+  assert.equal(store.get("c")!.log.at(-1)!.text, "Put off until later");
+
+  // A new arrival still comes before the skipped task.
+  waiting(store, "e", "question", minutesAgo(0));
+  assert.deepEqual(pin(store), ["a", "e", "b", "c"]);
+});
+
+test("skipped tasks come back in the order they were skipped", () => {
+  const store = new Store(tempFile());
+  waiting(store, "a", "tier", minutesAgo(30));
+  waiting(store, "c", "pr", minutesAgo(10));
+  waiting(store, "e", "question", minutesAgo(5));
+  pin(store);
+  // Set the skip times, so that two skips in the same millisecond do not tie.
+  skip(store, "e");
+  store.get("e")!.skippedAt = minutesAgo(2);
+  skip(store, "c");
+  store.get("c")!.skippedAt = minutesAgo(1);
+  assert.deepEqual(pin(store), ["a", "e", "c"]);
+
+  // A second skip moves the task to the back again.
+  store.update(store.get("a")!, { wait: null });
+  assert.deepEqual(pin(store), ["e", "c"]);
+  skip(store, "e");
+  assert.deepEqual(pin(store), ["c", "e"]);
+});
+
+test("skip on a task that does not wait changes nothing", () => {
+  const store = new Store(tempFile());
+  const task = store.create({ id: "d", request: "d", title: "d" });
+  const before = JSON.stringify(task);
+  assert.equal(skip(store, "d"), false);
+  assert.equal(skip(store, "missing"), false);
+  assert.equal(JSON.stringify(task), before);
+});
+
+test("a wait that clears also clears the skip", () => {
+  const store = new Store(tempFile());
+  const task = waiting(store, "a", "tier", minutesAgo(30));
+  skip(store, "a");
+  store.update(task, { wait: null });
+  assert.equal(task.skippedAt, null);
 });
