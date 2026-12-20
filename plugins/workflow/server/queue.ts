@@ -28,9 +28,12 @@ function compare(a: Task, b: Task): number {
   );
 }
 
-// The waiting tasks in the order the Inbox shows them. The first is the card.
+// The open waiting tasks in the order the Inbox shows them. The first is the
+// card.
 export function order(tasks: Task[]): Task[] {
-  return tasks.filter((task) => task.wait).sort(compare);
+  return tasks
+    .filter((task) => task.wait && task.phase !== "done" && task.phase !== "closed")
+    .sort(compare);
 }
 
 // Pins the first task of the queue, so a new arrival cannot take its place,

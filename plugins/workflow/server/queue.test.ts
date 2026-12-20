@@ -183,3 +183,10 @@ test("the task list keeps its order when a task logs a line", () => {
   store.update(a, {}, "a log line");
   assert.deepEqual(ids(store.all()), ["b", "a"]);
 });
+
+test("order leaves out a done or closed task that still has a wait", () => {
+  const store = new Store(tempFile());
+  waiting(store, "a", "tier", minutesAgo(30));
+  store.update(waiting(store, "b", "error", minutesAgo(20)), { phase: "closed" });
+  assert.deepEqual(pin(store), ["a"]);
+});
