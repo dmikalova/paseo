@@ -76,6 +76,14 @@ function makeStyles(theme: Theme, compact: boolean) {
     buttonText: { color: c.foreground, fontSize: 13, fontWeight: "500" as const },
     primaryText: { color: c.accentForeground },
     disabled: { opacity: 0.4 },
+    // Read by a screen reader, not shown.
+    hidden: {
+      position: "absolute" as const,
+      width: 1,
+      height: 1,
+      overflow: "hidden" as const,
+      opacity: 0,
+    },
   };
 }
 type Styles = ReturnType<typeof makeStyles>;
@@ -449,11 +457,22 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
   const [focus, ...upNext] = queue;
   const running = tasks.filter((t) => !t.wait && t.phase !== "done" && t.phase !== "closed");
   const finished = tasks.filter((t) => t.phase === "done" || t.phase === "closed");
+  // Only the task whose action runs is busy, so the next card works at once.
+  const busy = (id: string) =>
+    (mutation.isPending && mutation.variables?.taskId === id) ||
+    (restart.isPending && restart.variables?.id === id) ||
+    (later.isPending && later.variables?.taskId === id);
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      <Text style={styles.heading}>
+      <Text accessibilityRole="header" style={styles.heading}>
         {focus ? `Needs you · 1 of ${queue.length}` : "Needs you"}
+      </Text>
+      {/* A screen reader announces the next task. The count alone may not
+          change, so the text names the task. Keyboard focus stays put,
+          because you may be typing a new task. */}
+      <Text aria-live="polite" style={styles.hidden}>
+        {focus ? `Needs you: ${focus.title}, 1 of ${queue.length}` : "Nothing waits for you."}
       </Text>
       {query.isError ? <Text style={styles.text}>{String(query.error)}</Text> : null}
       {focus ? (
@@ -461,7 +480,7 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           key={focus.id}
           task={focus}
           styles={styles}
-          busy={mutation.isPending || restart.isPending}
+          busy={busy(focus.id)}
           onTalk={talk}
           onStartOver={focus.phase === "intake" ? () => restart.mutate(focus) : undefined}
           onLater={upNext.length > 0 ? () => later.mutate({ taskId: focus.id }) : undefined}
@@ -486,7 +505,7 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           key={task.id}
           task={task}
           styles={styles}
-          busy={mutation.isPending}
+          busy={busy(task.id)}
           onTalk={talk}
           onStop={() => mutation.mutate({ taskId: task.id, action: "deny", note: "" })}
         />
@@ -504,7 +523,7 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           key={task.id}
           task={task}
           styles={styles}
-          busy={restart.isPending}
+          busy={busy(task.id)}
           onTalk={talk}
           onStartAgain={task.phase === "closed" ? () => restart.mutate(task) : undefined}
         />
