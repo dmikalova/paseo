@@ -37,6 +37,7 @@ function makeStyles(theme: Theme, compact: boolean) {
       gap: 8,
       backgroundColor: c.surface1,
     },
+    focus: { borderColor: c.accent, borderWidth: 2 },
     row: {
       flexDirection: "row" as const,
       flexWrap: "wrap" as const,
@@ -156,7 +157,11 @@ function WaitCard(props: {
   const buttons = cardActions[wait.kind];
   const talkTo = wait.agentId ?? task.activeAgentId;
   return (
-    <View style={styles.card}>
+    <View
+      role="region"
+      accessibilityLabel="Needs you"
+      style={[styles.card, styles.focus]}
+    >
       <Text style={styles.heading}>{task.title}</Text>
       <Meta task={task} styles={styles} />
       <Text style={styles.text}>{wait.message}</Text>
@@ -198,6 +203,30 @@ function WaitCard(props: {
           />
         ) : null}
       </View>
+    </View>
+  );
+}
+
+// A waiting task that is not the card yet. You act on it when it is the card.
+function UpNextRow(props: {
+  task: TaskView;
+  styles: Styles;
+  onTalk: (agentId: string) => void;
+}) {
+  const { task, styles } = props;
+  const talkTo = task.wait?.agentId ?? task.activeAgentId;
+  return (
+    <View style={styles.card}>
+      <Text style={styles.text}>{task.title}</Text>
+      <Meta task={task} styles={styles} />
+      <Text style={styles.muted} numberOfLines={1}>
+        {task.wait?.message}
+      </Text>
+      {talkTo ? (
+        <View style={styles.row}>
+          <Button label="Open agent" styles={styles} onPress={() => props.onTalk(talkTo)} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -395,27 +424,40 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
   });
 
   const tasks = query.data?.tasks ?? [];
-  const waiting = tasks.filter((t) => t.wait);
+  // The server sends the waiting tasks in queue order. The first is the card.
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const queue = (query.data?.queue ?? []).flatMap((id) => byId.get(id) ?? []);
+  const [focus, ...upNext] = queue;
   const running = tasks.filter((t) => !t.wait && t.phase !== "done" && t.phase !== "closed");
   const finished = tasks.filter((t) => t.phase === "done" || t.phase === "closed");
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      <NewTask styles={styles} />
-
-      <Text style={styles.heading}>Needs you ({waiting.length})</Text>
+      <Text style={styles.heading}>
+        {focus ? `Needs you · 1 of ${queue.length}` : "Needs you"}
+      </Text>
       {query.isError ? <Text style={styles.text}>{String(query.error)}</Text> : null}
-      {waiting.length === 0 ? <Text style={styles.muted}>Nothing waits for you.</Text> : null}
-      {waiting.map((task) => (
+      {focus ? (
         <WaitCard
-          key={task.id}
-          task={task}
+          key={focus.id}
+          task={focus}
           styles={styles}
           busy={mutation.isPending || restart.isPending}
           onTalk={talk}
-          onStartOver={task.phase === "intake" ? () => restart.mutate(task) : undefined}
-          onAct={(action, note) => mutation.mutate({ taskId: task.id, action, note })}
+          onStartOver={focus.phase === "intake" ? () => restart.mutate(focus) : undefined}
+          onAct={(action, note) => mutation.mutate({ taskId: focus.id, action, note })}
         />
+      ) : (
+        <Text style={styles.muted}>Nothing waits for you.</Text>
+      )}
+
+      <NewTask styles={styles} />
+
+      {upNext.length > 0 ? (
+        <Text style={styles.heading}>Up next ({upNext.length})</Text>
+      ) : null}
+      {upNext.map((task) => (
+        <UpNextRow key={task.id} task={task} styles={styles} onTalk={talk} />
       ))}
 
       <Text style={styles.heading}>Running ({running.length})</Text>

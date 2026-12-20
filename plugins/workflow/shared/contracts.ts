@@ -188,7 +188,8 @@ export type TaskView = z.output<typeof taskView>;
 export const listTasks = defineRpc({
   name: "workflow.list",
   input: z.object({ includeFinished: z.boolean().default(false) }),
-  output: z.object({ tasks: z.array(taskView) }),
+  // queue holds the ids of the waiting tasks in order. The first is the card.
+  output: z.object({ tasks: z.array(taskView), queue: z.array(z.string()) }),
 });
 
 export const startTask = defineRpc({
