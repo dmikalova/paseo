@@ -14,6 +14,7 @@ import {
   actOnTask,
   cardActions,
   listTasks,
+  skipTask,
   startTask,
   type Action,
   type TaskView,
@@ -149,6 +150,7 @@ function WaitCard(props: {
   onAct: (action: Action, note: string) => void;
   onTalk: (agentId: string) => void;
   onStartOver?: () => void;
+  onLater?: () => void;
   busy: boolean;
 }) {
   const { task, styles } = props;
@@ -202,6 +204,14 @@ function WaitCard(props: {
             onPress={props.onStartOver}
           />
         ) : null}
+        {props.onLater ? (
+          <Button
+            label="Later"
+            styles={styles}
+            disabled={props.busy}
+            onPress={props.onLater}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -218,7 +228,10 @@ function UpNextRow(props: {
   return (
     <View style={styles.card}>
       <Text style={styles.text}>{task.title}</Text>
-      <Meta task={task} styles={styles} />
+      <View style={styles.row}>
+        <Meta task={task} styles={styles} />
+        {task.skipped ? <Chip text="Later" styles={styles} /> : null}
+      </View>
       <Text style={styles.muted} numberOfLines={1}>
         {task.wait?.message}
       </Text>
@@ -405,6 +418,12 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
     },
     onError: (error) => toast.show(String(error), { variant: "error" }),
   });
+  const skip = useRpc(skipTask);
+  const later = useMutation({
+    mutationFn: (input: { taskId: string }) => skip(input),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["workflow"] }),
+    onError: (error) => toast.show(String(error), { variant: "error" }),
+  });
   const talk = (agentId: string) => navigation?.openAgent({ agentId });
   const start = useRpc(startTask);
   // Starts a new task with the same request, and closes the old one if it is
@@ -445,6 +464,7 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           busy={mutation.isPending || restart.isPending}
           onTalk={talk}
           onStartOver={focus.phase === "intake" ? () => restart.mutate(focus) : undefined}
+          onLater={upNext.length > 0 ? () => later.mutate({ taskId: focus.id }) : undefined}
           onAct={(action, note) => mutation.mutate({ taskId: focus.id, action, note })}
         />
       ) : (

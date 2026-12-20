@@ -169,6 +169,7 @@ const taskView = z.object({
       agentId: z.string().nullable(),
     })
     .nullable(),
+  skipped: z.boolean(),
   activeAgentId: z.string().nullable(),
   activeProfile: z.string().nullable(),
   workspaceId: z.string().nullable(),
@@ -209,4 +210,12 @@ export const actOnTask = defineRpc({
     note: z.string().optional(),
   }),
   output: z.object({ ok: z.boolean(), message: z.string() }),
+});
+
+// Later puts the waiting task at the back of the Inbox queue. It is not a
+// workflow action: the task still waits, and no agent hears of it.
+export const skipTask = defineRpc({
+  name: "workflow.skip",
+  input: z.object({ taskId: z.string() }),
+  output: z.object({ ok: z.boolean() }),
 });

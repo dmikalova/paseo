@@ -47,6 +47,8 @@ export interface Task {
   waitingSince: string | null;
   // The Inbox shows this waiting task as its card until the wait clears.
   focused: boolean;
+  // When you last put the waiting task off with Later.
+  skippedAt: string | null;
   // The note from the last Inbox action, for the next stage prompt.
   pendingNote: string | null;
   workspaceId: string | null;
@@ -95,6 +97,7 @@ export class Store {
           planChildren: row.planChildren ?? [],
           waitingSince: row.waitingSince ?? (row.wait ? row.updatedAt : null),
           focused: row.focused ?? false,
+          skippedAt: row.skippedAt ?? null,
         });
       }
     } catch (error) {
@@ -142,6 +145,7 @@ export class Store {
       wait: null,
       waitingSince: null,
       focused: false,
+      skippedAt: null,
       pendingNote: null,
       workspaceId: null,
       worktree: null,
@@ -168,7 +172,7 @@ export class Store {
     Object.assign(task, change, { updatedAt: new Date().toISOString() });
     // Every path that sets or clears a wait comes through here, so the queue
     // fields follow the wait in one place.
-    if (!task.wait) Object.assign(task, { waitingSince: null, focused: false });
+    if (!task.wait) Object.assign(task, { waitingSince: null, focused: false, skippedAt: null });
     else task.waitingSince ??= task.updatedAt;
     if (logText) {
       task.log.push({ at: task.updatedAt, text: logText });
@@ -231,6 +235,7 @@ export function toView(task: Task): TaskView {
     parentId: task.parentId,
     childIds: task.childIds,
     wait: task.wait,
+    skipped: task.skippedAt !== null,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,
     workspaceId: task.workspaceId,

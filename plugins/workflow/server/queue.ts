@@ -15,9 +15,13 @@ const bucket: Record<WaitKind, number> = {
   plan: 2,
 };
 
+// The card stays first. Skipped tasks come back after the others, the oldest
+// skip first.
 function compare(a: Task, b: Task): number {
   return (
     Number(b.focused) - Number(a.focused) ||
+    Number(!!a.skippedAt) - Number(!!b.skippedAt) ||
+    (a.skippedAt ?? "").localeCompare(b.skippedAt ?? "") ||
     bucket[a.wait!.kind] - bucket[b.wait!.kind] ||
     (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "") ||
     a.id.localeCompare(b.id)
@@ -35,4 +39,17 @@ export function pin(store: Store): string[] {
   const queue = order(store.all());
   if (queue[0] && !queue[0].focused) store.update(queue[0], { focused: true });
   return queue.map((task) => task.id);
+}
+
+// Later puts the task at the back of the queue. The task still waits, and
+// no agent hears of it.
+export function skip(store: Store, id: string): boolean {
+  const task = store.get(id);
+  if (!task?.wait) return false;
+  store.update(
+    task,
+    { skippedAt: new Date().toISOString(), focused: false },
+    "Put off until later",
+  );
+  return true;
 }
