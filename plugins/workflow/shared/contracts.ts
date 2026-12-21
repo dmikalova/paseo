@@ -45,7 +45,7 @@ export interface ActionLabel {
   noteLabel?: string;
 }
 
-// The buttons of each Inbox card. Talk is a client action: it opens the agent.
+// The buttons of each Inbox card. Open agent is a client action, not one of these.
 export const cardActions: Record<WaitKind, ActionLabel[]> = {
   tier: [
     { action: "approve", label: "Start", noteLabel: "Start with note" },

@@ -123,7 +123,7 @@ If a child task closes without a merge, the parent waits for you: **Go on anyway
 
 ### Stage results
 
-Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Talk**. An invalid block goes back to the agent two times, then to you.
+Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Open agent**. An invalid block goes back to the agent two times, then to you.
 
 ### The Inbox
 

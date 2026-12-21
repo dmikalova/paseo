@@ -26,6 +26,13 @@ function makeStyles(theme: Theme, compact: boolean) {
   return {
     page: { padding: compact ? 12 : 24, gap: 20, backgroundColor: c.surface0 },
     heading: { color: c.foreground, fontSize: 18, fontWeight: "600" as const },
+    project: {
+      color: c.foregroundMuted,
+      fontSize: 13,
+      fontWeight: "600" as const,
+      textTransform: "uppercase" as const,
+      letterSpacing: 0.5,
+    },
     text: { color: c.foreground, fontSize: 14 },
     muted: { color: c.foregroundMuted, fontSize: 13 },
     label: { color: c.foregroundMuted, fontSize: 12, marginBottom: 4 },
@@ -111,7 +118,6 @@ function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
   return (
     <View style={styles.row}>
       {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
-      {task.repo ? <Chip text={task.repo} styles={styles} /> : null}
       <Chip text={task.phase} styles={styles} />
       {task.activeProfile ? <Chip text={task.activeProfile} styles={styles} /> : null}
       <Text style={styles.muted}>about ${task.costUsd.toFixed(2)}</Text>
@@ -122,6 +128,11 @@ function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
       ) : null}
     </View>
   );
+}
+
+// The repo comes first, so a card tells which project it is before what it does.
+function Project({ task, styles }: { task: TaskView; styles: Styles }) {
+  return task.repo ? <Text style={styles.project}>{task.repo}</Text> : null;
 }
 
 function Links({ task, styles }: { task: TaskView; styles: Styles }) {
@@ -146,7 +157,7 @@ function WaitCard(props: {
   task: TaskView;
   styles: Styles;
   onAct: (action: Action, note: string) => void;
-  onTalk: (agentId: string) => void;
+  onTalk?: (agentId: string) => void;
   onStartOver?: () => void;
   busy: boolean;
 }) {
@@ -157,6 +168,7 @@ function WaitCard(props: {
   const talkTo = wait.agentId ?? task.activeAgentId;
   return (
     <View style={styles.card}>
+      <Project task={task} styles={styles} />
       <Text style={styles.heading}>{task.title}</Text>
       <Meta task={task} styles={styles} />
       <Text style={styles.text}>{wait.message}</Text>
@@ -186,8 +198,8 @@ function WaitCard(props: {
             }}
           />
         ))}
-        {talkTo ? (
-          <Button label="Talk" styles={styles} onPress={() => props.onTalk(talkTo)} />
+        {talkTo && props.onTalk ? (
+          <Button label="Open agent" styles={styles} onPress={() => props.onTalk?.(talkTo)} />
         ) : null}
         {props.onStartOver ? (
           <Button
@@ -213,7 +225,7 @@ function RunningRow({
   task: TaskView;
   styles: Styles;
   busy?: boolean;
-  onTalk: (agentId: string) => void;
+  onTalk?: (agentId: string) => void;
   onStop?: () => void;
   onStartAgain?: () => void;
 }) {
@@ -221,6 +233,7 @@ function RunningRow({
   const last = task.log[task.log.length - 1];
   return (
     <View style={styles.card}>
+      <Project task={task} styles={styles} />
       <Text style={styles.text}>{task.title}</Text>
       <Meta task={task} styles={styles} />
       {last ? <Text style={styles.muted}>{last.text}</Text> : null}
@@ -241,7 +254,7 @@ function RunningRow({
         </View>
       ) : (
         <View style={styles.row}>
-          {task.activeAgentId ? (
+          {task.activeAgentId && onTalk ? (
             <Button
               label="Open agent"
               styles={styles}
@@ -376,7 +389,8 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
     },
     onError: (error) => toast.show(String(error), { variant: "error" }),
   });
-  const talk = (agentId: string) => navigation?.openAgent({ agentId });
+  // Older hosts have no navigation, so the cards hide the agent button there.
+  const talk = navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined;
   const start = useRpc(startTask);
   // Starts a new task with the same request, and closes the old one if it is
   // still open.
