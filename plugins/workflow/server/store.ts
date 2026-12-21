@@ -219,6 +219,8 @@ export function activeStage(task: Task): Stage | null {
       return "build";
     case "review":
       return "review";
+    case "conflicts":
+      return "conflicts";
     case "research":
       return "research";
     default:

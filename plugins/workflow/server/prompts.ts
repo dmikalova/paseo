@@ -199,10 +199,20 @@ ${findings.map((f) => `- ${f}`).join("\n")}
 Fix each finding, or explain in the summary why a finding is wrong. Commit the changes. Then end with the workflow block again.`;
 }
 
-export function mergeConflictPrompt(base: string, error: string): string {
-  return `The merge failed: ${error}
+export function conflictsPrompt(task: Task, into: string, error: string): string {
+  return `You are the conflicts stage of the workflow. ${TASK_FILE}
 
-Rebase this branch onto origin/${base} and resolve the conflicts. Run the check. Commit. Do not push. Then end with the workflow block again.`;
+This failed: ${error}
+
+Run \`git fetch origin\`, then \`git merge --no-edit ${into}\`. Do not rebase, and do not rewrite commits that are already pushed. Resolve each conflict so that both sides keep their intent: read TASK.md and the commits on each side to learn it. Run the check of the repo. Commit the merge. Do not push: the workflow pushes after its check and review.
+
+If a conflict needs a choice that only the user can make, ask and do not add the block.
+
+${BLOCK_RULE}
+
+Block fields:
+- "status": "done", or "blocked" if you cannot finish without the user
+- "summary": the conflicts and how you resolved each one, in short`;
 }
 
 export function researchPrompt(task: Task, note: string | null): string {

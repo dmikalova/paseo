@@ -14,6 +14,7 @@ export const phases = [
   "merge",
   "research",
   "blocked",
+  "conflicts",
   "done",
   "closed",
 ] as const;
@@ -45,7 +46,7 @@ export interface ActionLabel {
   noteLabel?: string;
 }
 
-// The buttons of each Inbox card. Talk is a client action: it opens the agent.
+// The buttons of each Inbox card. Open agent is a client action, not one of these.
 export const cardActions: Record<WaitKind, ActionLabel[]> = {
   tier: [
     { action: "approve", label: "Start", noteLabel: "Start with note" },
@@ -137,6 +138,7 @@ export const workflowSettings = defineSettings({
         build: z.string().default("opus-medium"),
         review: z.string().default("opus-medium"),
         research: z.string().default("opus-medium"),
+        conflicts: z.string().default("sonnet-medium"),
       })
       .default({
         intake: "sonnet-medium",
@@ -144,6 +146,7 @@ export const workflowSettings = defineSettings({
         build: "opus-medium",
         review: "opus-medium",
         research: "opus-medium",
+        conflicts: "sonnet-medium",
       }),
   }),
 });

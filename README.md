@@ -107,7 +107,7 @@ Claude Code asks to trust each folder, and it keeps the answer per path in `~/.c
 - **Build:** one session writes and commits the code in a new worktree. It does not push.
 - **Check:** the plugin runs the check, not an agent: `mage ci:check` when the repo has magefiles, else `project-standards check`. A failure goes back to the build agent with the last 100 lines of output.
 - **Review:** a separate session reviews `git diff origin/<default>...HEAD`. A rejection goes back to the build agent. After a later build, the same review session reviews again.
-- **Ship:** the plugin pushes the branch and opens the PR with `gh`, assigned to you. You merge from the Inbox (`gh pr merge --squash --delete-branch`). A merge conflict goes back to the build agent. The plugin also checks the open PRs every 10 minutes, so a merge or a close on GitHub ends the task.
+- **Ship:** the plugin pushes the branch and opens the PR with `gh`, assigned to you. You merge from the Inbox (`gh pr merge --squash --delete-branch`). If GitHub refuses the merge or the push, a new agent on the `conflicts` profile merges the other side into the branch (`git merge`, never a rebase or a force push). Then the check and the review run again, and the plugin pushes. The plugin also checks the open PRs every 10 minutes, so a merge or a close on GitHub ends the task.
 
 After 3 failed checks or 3 rejected reviews, the task waits for you. Change the limit in **Settings → Plugins → Workflow**.
 
@@ -123,7 +123,7 @@ If a child task closes without a merge, the parent waits for you: **Go on anyway
 
 ### Stage results
 
-Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Talk**. An invalid block goes back to the agent two times, then to you.
+Each stage agent ends its last message with a fenced `workflow` block that holds one JSON object. The plugin reads only that block. A turn that ends without the block is a question: the task waits for you, and you answer in the Inbox or with **Open agent**. An invalid block goes back to the agent two times, then to you.
 
 ### The Inbox
 
@@ -145,7 +145,7 @@ The cost is the `total_cost_usd` that Claude reports. With the subscription toke
 
 ### Agents
 
-- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-medium`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.
+- Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-medium`, build `opus-medium`, review `opus-medium`, research `opus-medium`, conflicts `sonnet-medium`. Change them in **Settings → Plugins → Workflow**.
 - The plugin starts its agents in the `bypassPermissions` mode, so a build does not stop for each tool call. A permission request still shows in the Inbox.
 - The intake and research agents run in background workspaces. Open them with **Talk**.
 

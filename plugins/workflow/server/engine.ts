@@ -259,6 +259,7 @@ export class Engine {
       case "plan":
         return this.afterPlan(task, agentId, text);
       case "build":
+      case "conflicts":
         return this.afterBuild(task, agentId, text);
       case "review":
         return this.afterReview(task, agentId, text);
@@ -611,7 +612,13 @@ export class Engine {
   private async ship(task: Task): Promise<void> {
     this.store.update(task, { phase: "ship" });
     const dir = task.worktree!;
-    await git.push(dir, task.branch!);
+    try {
+      await git.push(dir, task.branch!);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/non-fast-forward|fetch first|\[rejected\]/.test(message)) throw error;
+      return this.resolveConflicts(task, `origin/${task.branch}`, message);
+    }
     const body = [
       task.prBody ?? task.summary ?? "",
       task.notionUrl ? `Roadmap: ${task.notionUrl}` : "",
@@ -659,20 +666,25 @@ export class Engine {
       await git.mergePr(dir, task.prUrl!);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!task.agents.build) throw error;
-      this.store.update(
-        task,
-        { reviewAttempts: 0, checkAttempts: 0 },
-        "Merge failed; the build agent rebases",
-      );
-      await this.sendToBuild(
-        task,
-        prompts.mergeConflictPrompt(task.defaultBranch!, tail(message, 10)),
-      );
-      return "The merge failed. The build agent rebases the branch.";
+      await this.resolveConflicts(task, `origin/${task.defaultBranch}`, message);
+      return "The merge failed. The conflicts agent merges the default branch into the PR branch.";
     }
     await this.finish(task, "Merged");
     return "Merged";
+  }
+
+  // GitHub refuses the merge or the push. A fresh agent on the cheap
+  // conflicts profile merges the other side in; a merge needs no force push.
+  private async resolveConflicts(task: Task, into: string, error: string): Promise<void> {
+    this.store.update(
+      task,
+      { phase: "conflicts", reviewAttempts: 0, checkAttempts: 0 },
+      `GitHub refused the change; the conflicts agent merges ${into}`,
+    );
+    await this.createAgent(task, "conflicts", {
+      workspaceId: task.workspaceId!,
+      prompt: prompts.conflictsPrompt(task, into, tail(error, 10)),
+    });
   }
 
   // ---- Inbox actions ------------------------------------------------------

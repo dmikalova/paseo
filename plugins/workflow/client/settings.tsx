@@ -14,6 +14,11 @@ const stages: { stage: Stage; label: string; hint: string }[] = [
   { stage: "build", label: "Build", hint: "Writes and commits the code." },
   { stage: "review", label: "Review", hint: "Reviews the branch after the check passes." },
   { stage: "research", label: "Research", hint: "Research tier." },
+  {
+    stage: "conflicts",
+    label: "Conflicts",
+    hint: "Merges the default branch into a PR branch that GitHub cannot merge or push.",
+  },
 ];
 
 const profileOptions = profileIds.map((id) => ({ label: id, value: id }));
