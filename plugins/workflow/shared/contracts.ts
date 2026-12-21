@@ -14,6 +14,7 @@ export const phases = [
   "merge",
   "research",
   "blocked",
+  "conflicts",
   "done",
   "closed",
 ] as const;
@@ -137,6 +138,7 @@ export const workflowSettings = defineSettings({
         build: z.string().default("opus-medium"),
         review: z.string().default("opus-medium"),
         research: z.string().default("opus-medium"),
+        conflicts: z.string().default("sonnet-medium"),
       })
       .default({
         intake: "sonnet-medium",
@@ -144,6 +146,7 @@ export const workflowSettings = defineSettings({
         build: "opus-medium",
         review: "opus-medium",
         research: "opus-medium",
+        conflicts: "sonnet-medium",
       }),
   }),
 });
