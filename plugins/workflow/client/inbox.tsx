@@ -17,6 +17,7 @@ import {
   startTask,
   type Action,
   type TaskView,
+  type UsageSummary,
 } from "../shared/contracts";
 
 type Theme = PluginScreenProps["theme"];
@@ -114,13 +115,27 @@ function Chip({ text, styles }: { text: string; styles: Styles }) {
   );
 }
 
+function tokensText(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${Math.round(count / 1_000)}k`;
+  return String(count);
+}
+
+// Paid cost and tokens, then the cost that local work saved and its tokens.
+function usageText(usage: UsageSummary): string {
+  const paid = `$${usage.paidUsd.toFixed(2)} · ${tokensText(usage.paidTokens)} tokens`;
+  if (usage.localTokens === 0) return paid;
+  const local = `−$${usage.localSavedUsd.toFixed(2)} local · ${tokensText(usage.localTokens)} tokens`;
+  return `${paid} | ${local}`;
+}
+
 function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
   return (
     <View style={styles.row}>
       {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
       <Chip text={task.phase} styles={styles} />
       {task.activeProfile ? <Chip text={task.activeProfile} styles={styles} /> : null}
-      <Text style={styles.muted}>about ${task.costUsd.toFixed(2)}</Text>
+      <Text style={styles.muted}>{usageText(task.usage)}</Text>
       {task.lastCheck ? (
         <Text style={styles.muted}>
           check {task.lastCheck.ok ? "passed" : "failed"} ({task.checkAttempts})
@@ -450,6 +465,9 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
           styles={styles}
           onPress={() => setShowFinished(!showFinished)}
         />
+        {query.data ? (
+          <Text style={styles.muted}>All tasks: {usageText(query.data.totals)}</Text>
+        ) : null}
       </View>
       {finished.map((task) => (
         <RunningRow

@@ -131,7 +131,7 @@ Each card shows the task, the tier, the repo, the stage, the profile, the cost s
 
 The **Inbox** row in the sidebar shows the number of tasks that wait for you, and `▶ n` for the running tasks.
 
-The cost is the `total_cost_usd` that Claude reports. With the subscription token, it is the API price of the work, not a charge.
+The usage on a card reads like `$1.20 · 450k tokens | −$0.40 local · 120k tokens`. The first part is the paid work: the `total_cost_usd` that Claude reports, and the tokens. With the subscription token, it is the API price of the work, not a charge. The second part shows only when a `local` agent ran on the den GPU: what its tokens would cost on Claude Sonnet 5.5, and the tokens. The line next to **Show finished** adds up all tasks. Tasks from before the split show their old cost as paid, with no tokens.
 
 ### Agents
 

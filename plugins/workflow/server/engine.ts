@@ -28,7 +28,7 @@ import {
   reviewResult,
   type Parsed,
 } from "./result.ts";
-import { activeStage, addCost, Store, totalCost, type Task, type Wait } from "./store.ts";
+import { activeStage, addUsage, Store, totalCost, type Task, type Wait } from "./store.ts";
 
 type Outcome =
   | { kind: "completed" }
@@ -233,7 +233,7 @@ export class Engine {
     agentId: string,
     outcome: Outcome,
   ): Promise<void> {
-    await this.recordCost(task, agentId);
+    await this.recordUsage(task, agentId);
     if (task.phase === "done" || task.phase === "closed") return;
     if (activeStage(task) !== stage || task.agents[stage] !== agentId) return;
     if (task.phase === "check") return;
@@ -1124,17 +1124,21 @@ export class Engine {
     return latestAssistantText(entries.map((entry) => entry.item));
   }
 
-  private async recordCost(task: Task, agentId: string): Promise<void> {
+  private async recordUsage(task: Task, agentId: string): Promise<void> {
     try {
       const handle = this.api().agents.ref(agentId);
       await handle.refresh();
-      const cost = handle.lastUsage?.totalCostUsd;
-      if (typeof cost === "number") {
-        addCost(task, agentId, cost);
+      const agent = handle.current();
+      if (agent && handle.lastUsage) {
+        addUsage(task, agentId, {
+          provider: agent.provider,
+          model: agent.model,
+          ...handle.lastUsage,
+        });
         this.store.update(task, {});
       }
     } catch (error) {
-      console.error("[workflow] cost read failed:", error);
+      console.error("[workflow] usage read failed:", error);
     }
   }
 

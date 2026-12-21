@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checkCommand } from "./exec.ts";
 import { buildResult, intakeResult, latestAssistantText, parseBlock } from "./result.ts";
-import { addCost, Store, totalCost } from "./store.ts";
+import { addUsage, Store, totalCost, usageSummary } from "./store.ts";
 
 const fence = "```";
 
@@ -41,15 +41,46 @@ test("latestAssistantText keeps only the text after the last user message", () =
   assert.equal(text, "new answer");
 });
 
-test("addCost counts a cumulative report once and a reset in full", () => {
+test("addUsage counts a cumulative cost once and a reset in full", () => {
   const dir = mkdtempSync(join(tmpdir(), "workflow-"));
   const store = new Store(join(dir, "tasks.json"));
   const task = store.create({ id: "t1", request: "r", title: "t" });
-  addCost(task, "a", 1.0);
-  addCost(task, "a", 1.5);
-  addCost(task, "a", 0.25);
-  addCost(task, "b", 2.0);
+  const claude = { provider: "claude", model: "claude-opus-5-5" };
+  addUsage(task, "a", { ...claude, totalCostUsd: 1.0 });
+  addUsage(task, "a", { ...claude, totalCostUsd: 1.5 });
+  addUsage(task, "a", { ...claude, totalCostUsd: 0.25 });
+  addUsage(task, "b", { ...claude, totalCostUsd: 2.0 });
   assert.equal(totalCost(task), 3.75);
+});
+
+test("usageSummary splits paid and local work and prices local tokens as Sonnet", () => {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-"));
+  const store = new Store(join(dir, "tasks.json"));
+  const task = store.create({ id: "t1", request: "r", title: "t" });
+  const turn = { inputTokens: 1000, cachedInputTokens: 10_000, outputTokens: 500 };
+  addUsage(task, "a", { provider: "claude", model: "claude-opus-5-5", ...turn, totalCostUsd: 0.5 });
+  // A turn with no usage keeps the last counts, so they count once.
+  addUsage(task, "a", { provider: "claude", model: "claude-opus-5-5", ...turn, totalCostUsd: 0.5 });
+  addUsage(task, "q", { provider: "local", model: "qwen3:14b", ...turn, totalCostUsd: 9 });
+  addUsage(task, "q", { provider: "local", model: "qwen3:14b", outputTokens: 100 });
+  const summary = usageSummary([task]);
+  assert.equal(summary.paidUsd, 0.5);
+  assert.equal(summary.paidTokens, 11_500);
+  assert.equal(summary.localTokens, 11_600);
+  // 1000 * $2 + 10000 * $0.20 + 600 * $10, per million tokens.
+  assert.equal(summary.localSavedUsd.toFixed(4), "0.0100");
+});
+
+test("Store reads the cost of older rows as Claude cost", () => {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-"));
+  const file = join(dir, "tasks.json");
+  const store = new Store(file);
+  store.create({ id: "t3", request: "r", title: "t" });
+  const rows = JSON.parse(readFileSync(file, "utf8"));
+  delete rows[0].usage;
+  rows[0].cost = { a: { total: 1.25, last: 1.25 } };
+  writeFileSync(file, JSON.stringify(rows));
+  assert.equal(usageSummary([new Store(file).get("t3")!]).paidUsd, 1.25);
 });
 
 test("Store keeps tasks across a reload", () => {

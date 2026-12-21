@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import type { Phase, Stage, Tier, TaskView, UsageSummary, WaitKind } from "../shared/contracts.ts";
 import { inboxMarkdown } from "./markdown.ts";
 import type { ChildSpec } from "./result.ts";
 
@@ -17,6 +17,22 @@ export interface CheckResult {
   ok: boolean;
   tail: string;
   at: string;
+}
+
+// The work of one agent. A "local" agent runs Claude Code against the model
+// server on the den GPU, so it costs nothing.
+export interface AgentUsage {
+  provider: string;
+  model: string | null;
+  costUsd: number;
+  // The last reported cost finds a cumulative report.
+  lastCostUsd: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  // The counts of the last turn. A turn with no usage leaves the old counts
+  // in place, so the same counts again are not added twice.
+  lastTurn: string | null;
 }
 
 export interface Task {
@@ -59,8 +75,7 @@ export interface Task {
   researchSummary: string | null;
   notionPageId: string | null;
   notionUrl: string | null;
-  // Cost per agent. The last reported value finds a cumulative report.
-  cost: Record<string, { total: number; last: number }>;
+  usage: Record<string, AgentUsage>;
   log: { at: string; text: string }[];
 }
 
@@ -78,7 +93,7 @@ export class Store {
   constructor(file = stateFile()) {
     this.file = file;
     try {
-      const rows = JSON.parse(readFileSync(file, "utf8")) as Task[];
+      const rows = JSON.parse(readFileSync(file, "utf8")) as (Task & { cost?: OldCost })[];
       // Rows from older versions lack the newer fields.
       for (const row of rows) {
         this.tasks.set(row.id, {
@@ -90,6 +105,7 @@ export class Store {
           resumeAfter: row.resumeAfter ?? null,
           newRepo: row.newRepo ?? null,
           planChildren: row.planChildren ?? [],
+          usage: row.usage ?? usageFromCost(row),
         });
       }
     } catch (error) {
@@ -149,7 +165,7 @@ export class Store {
       researchSummary: null,
       notionPageId: null,
       notionUrl: null,
-      cost: {},
+      usage: {},
       log: [],
     };
     this.tasks.set(task.id, task);
@@ -175,17 +191,90 @@ export class Store {
   }
 }
 
-export function totalCost(task: Task): number {
-  return Object.values(task.cost).reduce((sum, entry) => sum + entry.total, 0);
+function emptyUsage(provider: string, model: string | null): AgentUsage {
+  return {
+    provider,
+    model,
+    costUsd: 0,
+    lastCostUsd: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    lastTurn: null,
+  };
 }
 
-// Claude reports total_cost_usd for the session so far. A value that does not
-// grow means a new session, so it counts in full.
-export function addCost(task: Task, agentId: string, reported: number): void {
-  const entry = task.cost[agentId] ?? { total: 0, last: 0 };
-  entry.total += reported >= entry.last ? reported - entry.last : reported;
-  entry.last = reported;
-  task.cost[agentId] = entry;
+type OldCost = Record<string, { total: number; last: number }>;
+
+// Older rows kept only the cost of each agent, and all of it was Claude cost.
+function usageFromCost(row: { cost?: OldCost }) {
+  const usage: Record<string, AgentUsage> = {};
+  for (const [agentId, cost] of Object.entries(row.cost ?? {})) {
+    usage[agentId] = { ...emptyUsage("claude", null), costUsd: cost.total, lastCostUsd: cost.last };
+  }
+  return usage;
+}
+
+export interface UsageReport {
+  provider: string;
+  model: string | null;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  totalCostUsd?: number;
+}
+
+// Claude reports total_cost_usd for the session so far, and token counts for
+// the last turn only. A cost that does not grow means a new session, so it
+// counts in full. A local agent costs nothing, whatever Claude Code reports.
+export function addUsage(task: Task, agentId: string, report: UsageReport): void {
+  const entry = task.usage[agentId] ?? emptyUsage(report.provider, report.model);
+  entry.provider = report.provider;
+  entry.model = report.model ?? entry.model;
+  const reported = report.totalCostUsd;
+  if (typeof reported === "number" && report.provider !== "local") {
+    entry.costUsd += reported >= entry.lastCostUsd ? reported - entry.lastCostUsd : reported;
+    entry.lastCostUsd = reported;
+  }
+  const input = report.inputTokens ?? 0;
+  const cached = report.cachedInputTokens ?? 0;
+  const output = report.outputTokens ?? 0;
+  const turn = `${input}/${cached}/${output}`;
+  if (input + cached + output > 0 && turn !== entry.lastTurn) {
+    entry.inputTokens += input;
+    entry.cachedInputTokens += cached;
+    entry.outputTokens += output;
+    entry.lastTurn = turn;
+  }
+  task.usage[agentId] = entry;
+}
+
+// A local turn is priced as if it ran on Claude Sonnet 5.5, the next profile
+// up the escalation list. USD per million tokens, from
+// https://platform.claude.com/docs/en/about-claude/pricing
+const LOCAL_PRICE = { input: 2, cachedInput: 0.2, output: 10 };
+
+export function usageSummary(tasks: Task[]): UsageSummary {
+  const sum: UsageSummary = { paidUsd: 0, paidTokens: 0, localTokens: 0, localSavedUsd: 0 };
+  for (const entry of tasks.flatMap((task) => Object.values(task.usage))) {
+    const tokens = entry.inputTokens + entry.cachedInputTokens + entry.outputTokens;
+    if (entry.provider === "local") {
+      sum.localTokens += tokens;
+      sum.localSavedUsd +=
+        (entry.inputTokens * LOCAL_PRICE.input +
+          entry.cachedInputTokens * LOCAL_PRICE.cachedInput +
+          entry.outputTokens * LOCAL_PRICE.output) /
+        1_000_000;
+    } else {
+      sum.paidUsd += entry.costUsd;
+      sum.paidTokens += tokens;
+    }
+  }
+  return sum;
+}
+
+export function totalCost(task: Task): number {
+  return usageSummary([task]).paidUsd;
 }
 
 export function activeStage(task: Task): Stage | null {
@@ -225,7 +314,7 @@ export function toView(task: Task): TaskView {
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,
     workspaceId: task.workspaceId,
-    costUsd: totalCost(task),
+    usage: usageSummary([task]),
     checkAttempts: task.checkAttempts,
     reviewAttempts: task.reviewAttempts,
     lastCheck: task.lastCheck,

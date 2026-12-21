@@ -153,6 +153,16 @@ export const workflowSettings = defineSettings({
 export type WorkflowSettings = z.output<typeof workflowSettings.schema>;
 export type Stage = keyof WorkflowSettings["profiles"];
 
+// Paid is Claude, and Gemini when a profile uses it. Local is the den GPU, and
+// the saved cost prices its tokens as Claude Sonnet 5.5.
+const usageSummary = z.object({
+  paidUsd: z.number(),
+  paidTokens: z.number(),
+  localTokens: z.number(),
+  localSavedUsd: z.number(),
+});
+export type UsageSummary = z.output<typeof usageSummary>;
+
 const taskView = z.object({
   id: z.string(),
   title: z.string(),
@@ -175,7 +185,7 @@ const taskView = z.object({
   activeAgentId: z.string().nullable(),
   activeProfile: z.string().nullable(),
   workspaceId: z.string().nullable(),
-  costUsd: z.number(),
+  usage: usageSummary,
   checkAttempts: z.number(),
   reviewAttempts: z.number(),
   lastCheck: z
@@ -191,7 +201,8 @@ export type TaskView = z.output<typeof taskView>;
 export const listTasks = defineRpc({
   name: "workflow.list",
   input: z.object({ includeFinished: z.boolean().default(false) }),
-  output: z.object({ tasks: z.array(taskView) }),
+  // The totals count every task, finished or not.
+  output: z.object({ tasks: z.array(taskView), totals: usageSummary }),
 });
 
 export const startTask = defineRpc({
