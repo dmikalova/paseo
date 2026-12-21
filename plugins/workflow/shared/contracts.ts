@@ -170,6 +170,16 @@ export const workflowSettings = defineSettings({
 export type WorkflowSettings = z.output<typeof workflowSettings.schema>;
 export type Stage = keyof WorkflowSettings["profiles"];
 
+// Paid is Claude, and Gemini when a profile uses it. Local is the den GPU, and
+// the saved cost prices its tokens as Claude Sonnet 5.5.
+const usageSummary = z.object({
+  paidUsd: z.number(),
+  paidTokens: z.number(),
+  localTokens: z.number(),
+  localSavedUsd: z.number(),
+});
+export type UsageSummary = z.output<typeof usageSummary>;
+
 const taskView = z.object({
   id: z.string(),
   title: z.string(),
@@ -197,7 +207,7 @@ const taskView = z.object({
   // The turn waits for a slot in its lane. position counts from 1.
   queued: z.object({ lane: z.enum(lanes), position: z.number(), stage: z.string() }).nullable(),
   workspaceId: z.string().nullable(),
-  costUsd: z.number(),
+  usage: usageSummary,
   checkAttempts: z.number(),
   reviewAttempts: z.number(),
   lastCheck: z
@@ -214,7 +224,7 @@ export const listTasks = defineRpc({
   name: "workflow.list",
   input: z.object({ includeFinished: z.boolean().default(false) }),
   // queue holds the ids of the waiting tasks in order. The first is the card.
-  output: z.object({ tasks: z.array(taskView), queue: z.array(z.string()) }),
+  output: z.object({ tasks: z.array(taskView), queue: z.array(z.string()), totals: usageSummary }),
 });
 
 export const startTask = defineRpc({
