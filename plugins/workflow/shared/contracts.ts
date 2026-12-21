@@ -172,6 +172,7 @@ const taskView = z.object({
       agentId: z.string().nullable(),
     })
     .nullable(),
+  skipped: z.boolean(),
   activeAgentId: z.string().nullable(),
   activeProfile: z.string().nullable(),
   workspaceId: z.string().nullable(),
@@ -191,7 +192,8 @@ export type TaskView = z.output<typeof taskView>;
 export const listTasks = defineRpc({
   name: "workflow.list",
   input: z.object({ includeFinished: z.boolean().default(false) }),
-  output: z.object({ tasks: z.array(taskView) }),
+  // queue holds the ids of the waiting tasks in order. The first is the card.
+  output: z.object({ tasks: z.array(taskView), queue: z.array(z.string()) }),
 });
 
 export const startTask = defineRpc({
@@ -211,4 +213,12 @@ export const actOnTask = defineRpc({
     note: z.string().optional(),
   }),
   output: z.object({ ok: z.boolean(), message: z.string() }),
+});
+
+// Later puts the waiting task at the back of the Inbox queue. It is not a
+// workflow action: the task still waits, and no agent hears of it.
+export const skipTask = defineRpc({
+  name: "workflow.skip",
+  input: z.object({ taskId: z.string() }),
+  output: z.object({ ok: z.boolean() }),
 });
