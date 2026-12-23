@@ -1,10 +1,11 @@
 import { strict as assert } from "node:assert";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { workflowSettings, type WorkflowSettings } from "../shared/contracts.ts";
 import { Engine } from "./engine.ts";
+import { resumePrompt } from "./prompts.ts";
 import { Store, toView } from "./store.ts";
 
 type PaseoApi = Parameters<Engine["attach"]>[0];
@@ -19,8 +20,7 @@ interface FakeAgent {
 }
 
 // A daemon with no real agents. Each agent turn runs until the test ends it.
-function fakeDaemon() {
-  const agents: FakeAgent[] = [];
+function fakeDaemon(agents: FakeAgent[] = []) {
   const create = async (input: { config: { provider: string }; prompt: string }) => {
     const agent: FakeAgent = {
       id: `agent-${agents.length + 1}`,
@@ -80,16 +80,19 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-function setup(change: Partial<WorkflowSettings> = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "workflow-engine-"));
-  const file = join(dir, "tasks.json");
+// A new engine on a new tasks.json, or on the given one after a restart.
+function setup(
+  change: Partial<WorkflowSettings> = {},
+  restart?: { file: string; agents: FakeAgent[] },
+) {
+  const file = restart?.file ?? join(mkdtempSync(join(tmpdir(), "workflow-engine-")), "tasks.json");
   const store = new Store(file);
   const settings: WorkflowSettings = {
-    ...workflowSettings.schema.parse({ workspaceRoot: dir, roadmapDataSource: "none" }),
+    ...workflowSettings.schema.parse({ workspaceRoot: dirname(file), roadmapDataSource: "none" }),
     ...change,
   };
   const engine = new Engine(store, async () => settings);
-  const daemon = fakeDaemon();
+  const daemon = fakeDaemon(restart?.agents);
   engine.attach(daemon.api);
   // Ends the agent's turn, as the agent.turn_ended hook does.
   const end = async (agentId: string) => {
@@ -189,4 +192,89 @@ test("with no paid limit, 5 starts create 5 agents", async () => {
   for (const n of [1, 2, 3, 4, 5]) await engine.start(`request ${n}`);
   await settle();
   assert.equal(daemon.agents.length, 5);
+});
+
+// Moves the start of the task's running turn an hour back.
+function backdate(store: Store, taskId: string): void {
+  const task = store.get(taskId)!;
+  const startedAt = new Date(Date.now() - 3_600_000).toISOString();
+  store.update(task, { runningTurn: { ...task.runningTurn!, startedAt } });
+}
+
+test("after a restart the queue order stays, and the slot of an ended turn frees", async () => {
+  const first = setup();
+  const a = await first.engine.start("a");
+  const b = await first.engine.start("b");
+  const c = await first.engine.start("c");
+  await settle();
+  backdate(first.store, a.taskId);
+  // The turn ends while the daemon is down, so no hook fires.
+  first.daemon.agents[0].busy = false;
+
+  const { store, daemon, end } = setup({}, { file: first.file, agents: first.daemon.agents });
+  await settle();
+  // The cut-off intake resumes first: it has work in hand.
+  assert.deepEqual(daemon.agents[0].sent, [resumePrompt()]);
+  assert.equal(store.get(a.taskId)!.runningTurn?.agentId, "agent-1");
+  const all = store.all();
+  assert.deepEqual(
+    [b, c].map((s) => toView(store.get(s.taskId)!, all).queued?.position),
+    [1, 2],
+  );
+
+  await end("agent-1");
+  assert.equal(store.get(b.taskId)!.agents.intake, "agent-2");
+});
+
+test("after a restart a turn that was cut off while it started starts again", async () => {
+  const first = setup();
+  const a = await first.engine.start("a");
+  const b = await first.engine.start("b");
+  await settle();
+  const before = first.store.get(a.taskId)!;
+  first.store.update(before, {
+    runningTurn: null,
+    wait: { kind: "question", message: "?", detail: null, agentId: "agent-1" },
+  });
+  const starting = first.store.get(b.taskId)!;
+  first.store.update(starting, { runningTurn: { lane: "paid", agentId: null, startedAt: null } });
+  first.daemon.agents[0].busy = false;
+
+  const { store, daemon } = setup({}, { file: first.file, agents: first.daemon.agents });
+  await settle();
+  assert.equal(daemon.agents.length, 2);
+  assert.equal(store.get(b.taskId)!.agents.intake, "agent-2");
+});
+
+test("after a restart a running agent with no slot takes one", async () => {
+  const first = setup();
+  const a = await first.engine.start("a");
+  await settle();
+  // A row from before the lanes has no running turn.
+  first.store.update(first.store.get(a.taskId)!, { runningTurn: null });
+
+  const { engine, store, daemon } = setup({}, { file: first.file, agents: first.daemon.agents });
+  await settle();
+  assert.equal(store.get(a.taskId)!.runningTurn?.agentId, "agent-1");
+  const b = await engine.start("b");
+  assert.equal(b.agentId, null);
+  assert.equal(daemon.agents.length, 1);
+});
+
+test("reconcile frees the slot of an agent whose turn ended with no hook", async () => {
+  const { store, engine, daemon } = setup();
+  const a = await engine.start("a");
+  const b = await engine.start("b");
+  await settle();
+  daemon.agents[0].busy = false;
+
+  // A turn that just started may not show as active yet, so it keeps its slot.
+  await engine.reconcile();
+  await settle();
+  assert.equal(daemon.agents.length, 1);
+
+  backdate(store, a.taskId);
+  await engine.reconcile();
+  await settle();
+  assert.equal(store.get(b.taskId)!.agents.intake, "agent-2");
 });

@@ -52,6 +52,7 @@ const CHECK_TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_LINES = 100;
 // A stage agent gets two chances to send a valid block before the task waits.
 const BLOCK_RETRIES = 2;
+const SETTLE_MS = 30_000;
 
 interface Profile {
   provider: string;
@@ -210,6 +211,13 @@ export class Engine {
   // After a restart, the hooks for turns that ended while the plugin was down
   // are lost. Each task that waits for an idle agent continues here.
   private async recover(): Promise<void> {
+    // A start that the restart cut off runs again from its queued turn.
+    for (const task of this.store.all()) {
+      if (task.runningTurn && !task.runningTurn.startedAt)
+        this.store.update(task, { runningTurn: null });
+    }
+    // The resumes below queue first, so they go ahead of the waiting turns.
+    await this.freeIdleSlots();
     for (const task of this.store.all()) {
       if (task.phase === "done" || task.phase === "closed" || task.wait) continue;
       // A queued turn starts when its lane has room.
@@ -232,7 +240,15 @@ export class Engine {
       try {
         const handle = this.api().agents.ref(agentId);
         await handle.refresh();
-        if (handle.activeTurn || handle.pendingPermissions?.length) continue;
+        if (handle.activeTurn || handle.pendingPermissions?.length) {
+          // A row from before the lanes has no slot for its running turn.
+          if (!task.runningTurn) {
+            const lane = await this.laneFor(task.profiles[stage] ?? "");
+            const startedAt = new Date().toISOString();
+            this.store.update(task, { runningTurn: { lane, agentId, startedAt } });
+          }
+          continue;
+        }
         // A restart kills a turn in progress. A task with no wait asked no
         // question, so a missing block means that the turn was cut off.
         if (lastBlock(await this.lastText(agentId)) === undefined) {
@@ -245,6 +261,35 @@ export class Engine {
         this.fail(task.id, error);
       }
     }
+    this.kick();
+  }
+
+  // A lost turn_ended hook would hold a slot for ever.
+  async reconcile(): Promise<void> {
+    if (await this.freeIdleSlots()) this.kick();
+  }
+
+  // Frees the slot of each agent that has no active turn. Says if one freed.
+  private async freeIdleSlots(): Promise<boolean> {
+    if (!this.paseo) return false;
+    let freed = false;
+    for (const task of this.store.all()) {
+      const slot = task.runningTurn;
+      if (!slot?.agentId || !slot.startedAt) continue;
+      // The daemon may not show a turn as active the moment it starts.
+      if (Date.now() - Date.parse(slot.startedAt) < SETTLE_MS) continue;
+      try {
+        const handle = this.api().agents.ref(slot.agentId);
+        await handle.refresh();
+        if (handle.activeTurn || handle.pendingPermissions?.length) continue;
+        if (task.runningTurn !== slot) continue;
+        this.store.update(task, { runningTurn: null });
+        freed = true;
+      } catch (error) {
+        console.error("[workflow] reconcile failed:", error);
+      }
+    }
+    return freed;
   }
 
   // ---- Turn handling ------------------------------------------------------
