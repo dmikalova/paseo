@@ -10,6 +10,7 @@ import {
   type Action,
   type Stage,
   type WaitKind,
+  type Lane,
   type WorkflowSettings,
 } from "../shared/contracts.ts";
 import { checkCommand, run, tail } from "./exec.ts";
@@ -28,7 +29,17 @@ import {
   reviewResult,
   type Parsed,
 } from "./result.ts";
-import { activeStage, addCost, Store, totalCost, type Task, type Wait } from "./store.ts";
+import { laneOf, pick } from "./lanes.ts";
+import {
+  activeStage,
+  addCost,
+  Store,
+  totalCost,
+  type QueuedTurn,
+  type RunningTurn,
+  type Task,
+  type Wait,
+} from "./store.ts";
 
 type Outcome =
   | { kind: "completed" }
@@ -53,6 +64,7 @@ export class Engine {
   private chains = new Map<string, Promise<void>>();
   private blockErrors = new Map<string, number>();
   private recovered = false;
+  private lastQueued = 0;
 
   private readonly store: Store;
   private readonly settings: () => Promise<WorkflowSettings>;
@@ -96,7 +108,10 @@ export class Engine {
 
   // ---- Inputs -------------------------------------------------------------
 
-  async start(request: string, notionUrl?: string): Promise<{ taskId: string; agentId: string }> {
+  async start(
+    request: string,
+    notionUrl?: string,
+  ): Promise<{ taskId: string; agentId: string | null }> {
     const settings = await this.settings();
     const roadmap = new Roadmap(settings.roadmapDataSource);
     let roadmapText: string | null = null;
@@ -114,15 +129,20 @@ export class Engine {
     this.store.update(task, { notionPageId, notionUrl: notionUrl ?? null }, "Intake started");
 
     const repos = listRepos(settings.workspaceRoot);
-    const agentId = await this.createAgent(task, "intake", {
+    await this.createAgent(task, "intake", {
       cwd: settings.workspaceRoot,
       prompt: prompts.intakePrompt(request, repos, roadmapText),
       background: true,
     });
-    return { taskId: task.id, agentId };
+    // The intake starts now if the paid lane has room.
+    await this.dispatch();
+    await this.chains.get(task.id);
+    return { taskId: task.id, agentId: task.agents.intake ?? null };
   }
 
   onTurnEnded(agentId: string, outcome: Outcome): void {
+    // The slot frees first, so the task's next turn queues behind the ones that wait.
+    this.release(agentId);
     const hit = this.store.byAgent(agentId);
     if (!hit) return;
     void this.exclusive(hit.task.id, () => this.handleTurn(hit.task, hit.stage, agentId, outcome));
@@ -192,6 +212,8 @@ export class Engine {
   private async recover(): Promise<void> {
     for (const task of this.store.all()) {
       if (task.phase === "done" || task.phase === "closed" || task.wait) continue;
+      // A queued turn starts when its lane has room.
+      if (task.queuedTurn) continue;
       if (task.phase === "blocked") {
         this.recoverBlocked(task);
         continue;
@@ -214,7 +236,7 @@ export class Engine {
         // A restart kills a turn in progress. A task with no wait asked no
         // question, so a missing block means that the turn was cut off.
         if (lastBlock(await this.lastText(agentId)) === undefined) {
-          await handle.send(prompts.resumePrompt());
+          await this.send(task, agentId, prompts.resumePrompt());
           this.store.update(task, {}, "Resumed after a restart");
         } else {
           this.onTurnEnded(agentId, { kind: "completed" });
@@ -273,11 +295,11 @@ export class Engine {
     if (!parsed) return;
     const settings = await this.settings();
     if (!parsed.new_repo && !existsSync(join(settings.workspaceRoot, parsed.repo))) {
-      await this.api()
-        .agents.ref(agentId)
-        .send(
-          `There is no repo "${parsed.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`,
-        );
+      await this.send(
+        task,
+        agentId,
+        `There is no repo "${parsed.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`,
+      );
       return;
     }
     this.store.update(
@@ -435,11 +457,11 @@ export class Engine {
       });
       return null;
     }
-    await this.api()
-      .agents.ref(agentId)
-      .send(
-        `The workflow block is not valid: ${parsed.error}. Send the block again with all the fields.`,
-      );
+    await this.send(
+      task,
+      agentId,
+      `The workflow block is not valid: ${parsed.error}. Send the block again with all the fields.`,
+    );
     return null;
   }
 
@@ -532,7 +554,7 @@ export class Engine {
 
   private async sendToBuild(task: Task, text: string): Promise<void> {
     this.store.update(task, { phase: "build" });
-    await this.api().agents.ref(task.agents.build!).send(text);
+    await this.send(task, task.agents.build!, text);
   }
 
   private async runCheck(task: Task): Promise<void> {
@@ -600,7 +622,7 @@ export class Engine {
   private async startReview(task: Task): Promise<void> {
     this.store.update(task, { phase: "review" }, "Review started");
     if (task.agents.review) {
-      await this.api().agents.ref(task.agents.review).send(prompts.rereviewPrompt());
+      await this.send(task, task.agents.review, prompts.rereviewPrompt());
       return;
     }
     await this.createAgent(task, "review", {
@@ -721,9 +743,7 @@ export class Engine {
         await this.startBuild(task, note);
         return "Build started";
       case "question":
-        await this.api()
-          .agents.ref(wait.agentId!)
-          .send(note ?? "Continue.");
+        await this.send(task, wait.agentId!, note ?? "Continue.");
         return "Sent";
       case "check":
         if (action === "escalate")
@@ -775,9 +795,7 @@ export class Engine {
           return "Saved";
         }
         this.store.update(task, { phase: "research" });
-        await this.api()
-          .agents.ref(task.agents.research!)
-          .send(note ?? "Continue.");
+        await this.send(task, task.agents.research!, note ?? "Continue.");
         return "Sent";
       case "children":
         await this.resumeParent(task);
@@ -972,9 +990,7 @@ export class Engine {
         return this.merge(task).then(() => undefined);
       case "intake":
         if (!task.repo) {
-          await this.api()
-            .agents.ref(task.agents.intake!)
-            .send("Continue. End with the workflow block.");
+          await this.send(task, task.agents.intake!, "Continue. End with the workflow block.");
           return;
         }
         return this.startWork(task, null);
@@ -982,7 +998,7 @@ export class Engine {
         const stage = activeStage(task);
         const agentId = stage ? task.agents[stage] : undefined;
         if (agentId)
-          await this.api().agents.ref(agentId).send("Continue. End with the workflow block.");
+          await this.send(task, agentId, "Continue. End with the workflow block.");
       }
     }
   }
@@ -1019,7 +1035,9 @@ export class Engine {
   }
 
   private async end(task: Task, phase: "done" | "closed", text: string): Promise<void> {
-    this.store.update(task, { phase, wait: null }, text);
+    // A queued turn of an ended task never starts, and its slot goes to the next turn.
+    this.store.update(task, { phase, wait: null, queuedTurn: null, runningTurn: null }, text);
+    this.kick();
     if (task.parentId) this.onChildEnded(task);
     // Queued children of a closed task never start.
     if (phase === "closed") {
@@ -1048,6 +1066,9 @@ export class Engine {
     return join(settings.workspaceRoot, task.repo!);
   }
 
+  // ---- Lanes --------------------------------------------------------------
+
+  // Queues a new agent for the stage. It starts when its lane has room.
   private async createAgent(
     task: Task,
     stage: Stage,
@@ -1058,9 +1079,102 @@ export class Engine {
       background?: boolean;
       profile?: string;
     },
-  ): Promise<string> {
+  ): Promise<void> {
     const settings = await this.settings();
-    const profileId = options.profile ?? settings.profiles[stage];
+    await this.launch(task, {
+      stage,
+      kind: "create",
+      agentId: null,
+      prompt: options.prompt,
+      profile: options.profile ?? settings.profiles[stage],
+      cwd: options.cwd ?? null,
+      workspaceId: options.workspaceId ?? null,
+      background: options.background ?? false,
+    });
+  }
+
+  // Queues a prompt to an idle agent of the task.
+  private async send(task: Task, agentId: string, prompt: string): Promise<void> {
+    const stage = this.store.byAgent(agentId)?.stage ?? activeStage(task)!;
+    const profile = task.profiles[stage] ?? (await this.settings()).profiles[stage];
+    await this.launch(task, {
+      stage,
+      kind: "send",
+      agentId,
+      prompt,
+      profile,
+      cwd: null,
+      workspaceId: null,
+      background: false,
+    });
+  }
+
+  // Every agent turn of the workflow comes through here, so the lane limits hold.
+  private async launch(task: Task, turn: Omit<QueuedTurn, "lane" | "queuedAt">): Promise<void> {
+    const settings = await this.settings();
+    const lane = await this.laneFor(turn.profile);
+    // Turns that queue in the same millisecond keep their order.
+    this.lastQueued = Math.max(Date.now(), this.lastQueued + 1);
+    this.store.update(task, {
+      queuedTurn: { ...turn, lane, queuedAt: new Date(this.lastQueued).toISOString() },
+    });
+    if (!pick(this.store.all(), settings.lanes).includes(task))
+      this.store.update(task, {}, `Queued for the ${lane} lane (${turn.stage})`);
+    this.kick();
+  }
+
+  private kick(): void {
+    this.dispatch().catch((error) => console.error("[workflow] dispatch failed:", error));
+  }
+
+  // Starts the queued turns that fit in their lanes. A turn takes its slot
+  // before the first await, so two dispatches never start the same turn.
+  private async dispatch(): Promise<void> {
+    if (!this.paseo) return;
+    const { lanes } = await this.settings();
+    for (const task of pick(this.store.all(), lanes)) {
+      const turn = task.queuedTurn!;
+      const slot: RunningTurn = { lane: turn.lane, agentId: turn.agentId, startedAt: null };
+      this.store.update(task, { runningTurn: slot });
+      void this.exclusive(task.id, () => this.startTurn(task, turn, slot));
+    }
+  }
+
+  private async startTurn(task: Task, turn: QueuedTurn, slot: RunningTurn): Promise<void> {
+    // The task ended, or you stopped it, while the turn waited for this chain.
+    if (task.runningTurn !== slot || task.queuedTurn !== turn) return;
+    try {
+      if (turn.kind === "send") await this.api().agents.ref(turn.agentId!).send(turn.prompt);
+      const agentId = turn.kind === "send" ? turn.agentId! : await this.spawn(task, turn);
+      Object.assign(slot, { agentId, startedAt: new Date().toISOString() });
+      this.store.update(task, { queuedTurn: null });
+    } catch (error) {
+      if (task.runningTurn === slot) this.store.update(task, { queuedTurn: null, runningTurn: null });
+      this.kick();
+      throw error;
+    }
+  }
+
+  // Frees the slot of an agent whose turn ended.
+  private release(agentId: string): void {
+    const task = this.store.all().find((t) => t.runningTurn?.agentId === agentId);
+    if (!task) return;
+    this.store.update(task, { runningTurn: null });
+    this.kick();
+  }
+
+  // A profile that is gone counts as paid, so it never runs past the paid limit.
+  private async laneFor(profileId: string): Promise<Lane> {
+    try {
+      return laneOf((await this.profile(profileId)).provider);
+    } catch {
+      return "paid";
+    }
+  }
+
+  private async spawn(task: Task, turn: QueuedTurn): Promise<string> {
+    const { stage } = turn;
+    const profileId = turn.profile;
     const profile = await this.profile(profileId);
     const config = {
       provider: `${profile.provider}/${profile.model}`,
@@ -1072,15 +1186,15 @@ export class Engine {
     const common = {
       config,
       title: `${capitalize(stage)}: ${task.title}`.slice(0, 80),
-      prompt: options.prompt,
+      prompt: turn.prompt,
       labels: { "workflow-task": task.id, "workflow-stage": stage },
     };
-    const handle = options.workspaceId
-      ? await this.api().workspaces.ref(options.workspaceId).agents.create(common)
+    const handle = turn.workspaceId
+      ? await this.api().workspaces.ref(turn.workspaceId).agents.create(common)
       : await this.api().agents.create({
           ...common,
-          cwd: options.cwd!,
-          background: options.background,
+          cwd: turn.cwd!,
+          background: turn.background,
         });
     this.store.update(
       task,
