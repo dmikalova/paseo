@@ -24,10 +24,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listTasks, ({ includeFinished }, { paseo }) => {
     engine.attach(paseo);
     const queue = pin(store);
-    const tasks = store
-      .all()
-      .filter((task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"));
-    return { tasks: tasks.map(toView), queue };
+    const all = store.all();
+    const tasks = all.filter(
+      (task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"),
+    );
+    return { tasks: tasks.map((task) => toView(task, all)), queue };
   });
 
   server.handle(skipTask, ({ taskId }) => ({ ok: skip(store, taskId) }));

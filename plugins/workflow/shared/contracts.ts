@@ -116,6 +116,10 @@ export const focusSkills = {
 } as const;
 export type FocusSkill = keyof typeof focusSkills;
 
+// A paid agent costs money. A local agent runs on the den GPU, which serves one at a time.
+export const lanes = ["paid", "local"] as const;
+export type Lane = (typeof lanes)[number];
+
 // Escalate moves one step up this list.
 export const escalation = ["qwen-local", "sonnet-medium", "opus-medium", "opus-high", "fable-high"];
 
@@ -128,6 +132,13 @@ export const workflowSettings = defineSettings({
     workspaceRoot: z.string().default("/workspace"),
     roadmapDataSource: z.string().default("ab51f342-2ac5-468b-92c5-0c4047325e03"),
     maxAttempts: z.number().int().min(1).max(10).default(3),
+    // Agent turns at once in each lane. 0 means no limit.
+    lanes: z
+      .object({
+        paid: z.number().int().min(0).max(10).default(1),
+        local: z.number().int().min(0).max(4).default(1),
+      })
+      .default({ paid: 1, local: 1 }),
     // New repos are a change in this repo, and CI makes them in this owner.
     reposRepo: z.string().default("infrastructure"),
     githubOwner: z.string().default("dmikalova"),
@@ -175,6 +186,8 @@ const taskView = z.object({
   skipped: z.boolean(),
   activeAgentId: z.string().nullable(),
   activeProfile: z.string().nullable(),
+  // The turn waits for a slot in its lane. position counts from 1.
+  queued: z.object({ lane: z.enum(lanes), position: z.number(), stage: z.string() }).nullable(),
   workspaceId: z.string().nullable(),
   costUsd: z.number(),
   checkAttempts: z.number(),
@@ -202,7 +215,8 @@ export const startTask = defineRpc({
     request: z.string().min(1),
     notionUrl: z.string().optional(),
   }),
-  output: z.object({ taskId: z.string(), agentId: z.string() }),
+  // agentId is null when the intake waits in the paid lane.
+  output: z.object({ taskId: z.string(), agentId: z.string().nullable() }),
 });
 
 export const actOnTask = defineRpc({
