@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { buildPrompt, conflictsPrompt, planPrompt, taskFile } from "./prompts.ts";
+import { buildPrompt, conflictsPrompt, intakePrompt, planPrompt, taskFile } from "./prompts.ts";
 import type { Task } from "./store.ts";
 
 test("taskFile writes the roadmap link as an autolink, not a bare URL", () => {
@@ -71,4 +71,36 @@ test("planPrompt asks a feature for its slices and a Project for none", () => {
   const project = { title: "P", tier: "project", branch: "feat/p", skills: [] } as unknown as Task;
   assert.match(planPrompt(feature, null), /"slices": the build tasks of the plan in order/);
   assert.match(planPrompt(project, null), /"slices": \[\] \(the child tasks hold the code\)/);
+});
+
+test("intakePrompt asks for a short reply and no summary or acceptance criteria", () => {
+  const prompt = intakePrompt("Do it", ["paseo"], null);
+  assert.match(prompt, /Do not plan the work, list steps or write acceptance criteria/);
+  assert.doesNotMatch(prompt, /"summary":/);
+  assert.doesNotMatch(prompt, /"acceptance":/);
+  assert.match(prompt, /shows your last message to the user as you write it/);
+});
+
+test("planPrompt puts the brief and a Project's child tasks in the reply", () => {
+  const task = { title: "P", tier: "project", branch: "feat/p", skills: [] } as unknown as Task;
+  const prompt = planPrompt(task, null);
+  assert.match(prompt, /Your reply to the user is the plan/);
+  assert.match(prompt, /### Child tasks, in order/);
+  assert.match(prompt, /with the acceptance criteria of each task: TASK.md has none/);
+  assert.doesNotMatch(prompt, /"summary": the plan/);
+});
+
+test("taskFile holds the intake notes and sends a feature to the plan for acceptance", () => {
+  const task = {
+    title: "Build it",
+    tier: "feature",
+    branch: "feat/build-it",
+    notionUrl: null,
+    request: "Build it.",
+    summary: "`paseo`, a feature.",
+    acceptance: [],
+  } as unknown as Task;
+  const file = taskFile(task);
+  assert.match(file, /## Intake notes\n\n`paseo`, a feature\./);
+  assert.match(file, /criteria in the plan file docs\/plans\/build-it\.md/);
 });

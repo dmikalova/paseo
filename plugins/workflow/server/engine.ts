@@ -23,6 +23,7 @@ import {
   intakeResult,
   lastBlock,
   latestAssistantText,
+  reply,
   parseBlock,
   planResult,
   researchResult,
@@ -355,8 +356,8 @@ export class Engine {
         tier: parsed.tier,
         title: parsed.title,
         branch: parsed.branch,
-        summary: parsed.summary,
-        acceptance: parsed.acceptance,
+        summary: reply(text),
+        acceptance: [],
         skills: parsed.skills.filter((s): s is FocusSkill => s in focusSkills),
         newRepo: parsed.new_repo
           ? { name: parsed.repo, description: parsed.repo_description ?? parsed.title }
@@ -370,13 +371,8 @@ export class Engine {
     this.wait(task, {
       kind: "tier",
       message: `${capitalize(parsed.tier)} in ${parsed.new_repo ? "new repo " : ""}${parsed.repo}: ${parsed.title}`,
-      detail: [
-        parsed.summary,
-        parsed.acceptance.map((a) => `- ${a}`).join("\n"),
-        task.skills.length ? `Skills: ${task.skills.join(", ")}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      detail: reply(text) || null,
+      reply: true,
       agentId,
     });
   }
@@ -387,13 +383,11 @@ export class Engine {
     this.store.update(task, {}, "Plan done");
     if (task.tier === "project") {
       this.store.update(task, { planChildren: parsed.children });
-      const list = parsed.children
-        .map((c, i) => `${i + 1}. ${c.tier} in ${c.repo}: ${c.title}`)
-        .join("\n");
       this.wait(task, {
         kind: "plan",
         message: `Plan ready: ${task.title}`,
-        detail: list ? `${parsed.summary}\n\n### Child tasks, in order\n\n${list}` : parsed.summary,
+        detail: reply(text) || null,
+        reply: true,
         agentId,
       });
       return;
@@ -417,7 +411,8 @@ export class Engine {
       this.wait(task, {
         kind: "question",
         message: "The build is blocked.",
-        detail: parsed.summary,
+        detail: reply(text) || null,
+        reply: true,
         agentId,
       });
       return;
@@ -429,7 +424,7 @@ export class Engine {
         prTitle: parsed.pr_title ?? task.prTitle,
         prBody: parsed.pr_body ?? task.prBody,
       },
-      `Build done: ${parsed.summary.split("\n")[0]}`,
+      `Build done: ${firstLine(reply(text)) || "no reply"}`,
     );
     await this.runCheck(task);
   }
@@ -448,7 +443,8 @@ export class Engine {
       this.wait(task, {
         kind: "review",
         message: `The review rejected the work ${attempt} times.`,
-        detail: parsed.findings.map((f) => `- ${f}`).join("\n"),
+        detail: reply(text) || parsed.findings.map((f) => `- ${f}`).join("\n"),
+        reply: Boolean(reply(text)),
         agentId,
       });
       return;
@@ -462,11 +458,12 @@ export class Engine {
   private async afterResearch(task: Task, agentId: string, text: string): Promise<void> {
     const parsed = await this.expect(task, agentId, text, researchResult);
     if (!parsed) return;
-    this.store.update(task, { researchSummary: parsed.summary }, "Research done");
+    this.store.update(task, { researchSummary: reply(text) }, "Research done");
     this.wait(task, {
       kind: "research",
       message: `Findings: ${task.title}`,
-      detail: parsed.summary,
+      detail: reply(text) || null,
+      reply: true,
       agentId,
     });
   }
@@ -488,7 +485,8 @@ export class Engine {
       this.wait(task, {
         kind: "question",
         message: firstLine(text) || "The agent waits for you.",
-        detail: text.slice(-4000) || null,
+        detail: reply(text) || null,
+        reply: true,
         agentId,
       });
       return null;

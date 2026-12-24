@@ -187,6 +187,8 @@ const taskView = z.object({
       message: z.string(),
       detail: z.string().nullable(),
       agentId: z.string().nullable(),
+      // The detail is the agent's own last message, shown as is.
+      reply: z.boolean(),
     })
     .nullable(),
   skipped: z.boolean(),

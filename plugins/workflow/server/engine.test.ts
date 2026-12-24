@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,8 @@ interface FakeAgent {
   busy: boolean;
   sent: string[];
   archived: boolean;
+  // The text of the agent's last turn. Without it, the turn has no block.
+  reply?: string;
 }
 
 // A daemon with no real agents. Each agent turn runs until the test ends it.
@@ -63,7 +65,9 @@ function fakeDaemon(agents: FakeAgent[] = []) {
         },
         // No workflow block, so each ended turn leaves the task waiting for you.
         timeline: {
-          refetch: async () => ({ entries: [{ item: { type: "assistant_message", text: "?" } }] }),
+          refetch: async () => ({
+            entries: [{ item: { type: "assistant_message", text: find(id).reply ?? "?" } }],
+          }),
         },
       }),
     },
@@ -277,4 +281,34 @@ test("reconcile frees the slot of an agent whose turn ended with no hook", async
   await engine.reconcile();
   await settle();
   assert.equal(store.get(b.taskId)!.agents.intake, "agent-2");
+});
+
+test("the intake card is the agent's reply without its workflow block", async () => {
+  const { file, store, engine, daemon, end } = setup();
+  mkdirSync(join(dirname(file), "keyforge-amasser"));
+  const { taskId } = await engine.start("Review the amasser plan");
+  await settle();
+  const text = [
+    "### Repo and tier",
+    "",
+    "`keyforge-amasser`, a project: the work spans the scan queue and the Android app.",
+  ].join("\n");
+  const block = {
+    status: "ready",
+    repo: "keyforge-amasser",
+    tier: "project",
+    title: "Plan the Amasser scan work",
+    branch: "feat/amasser-scan",
+    summary: "An old field that the workflow now ignores.",
+    acceptance: ["An old criterion"],
+    skills: [],
+  };
+  daemon.agents[0].reply = `${text}\n\n\`\`\`workflow\n${JSON.stringify(block)}\n\`\`\``;
+  await end("agent-1");
+  const task = store.get(taskId)!;
+  assert.equal(task.wait?.kind, "tier");
+  assert.equal(task.wait?.detail, text);
+  assert.equal(task.wait?.reply, true);
+  assert.equal(task.summary, text);
+  assert.deepEqual(task.acceptance, []);
 });

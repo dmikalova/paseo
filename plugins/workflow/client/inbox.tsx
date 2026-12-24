@@ -186,7 +186,9 @@ function WaitCard(props: {
       <Project task={task} styles={styles} />
       <Text style={styles.heading}>{task.title}</Text>
       <Meta task={task} styles={styles} />
-      <Text style={styles.text}>{wait.message}</Text>
+      {/* An agent reply is the whole card, like a chat message. A card that the
+          workflow writes, such as a failed check, leads with its message. */}
+      {wait.reply && wait.detail ? null : <Text style={styles.text}>{wait.message}</Text>}
       {wait.detail ? <Markdown>{wait.detail}</Markdown> : null}
       <Links task={task} styles={styles} />
       <View>

@@ -10,6 +10,12 @@ import { tiers } from "../shared/contracts.ts";
 // A turn that ends without the block is a question for the user.
 const BLOCK = /```workflow[^\n]*\n([\s\S]*?)```/g;
 
+// The message as the user reads it: the agent's text without its workflow
+// blocks, which only the workflow reads.
+export function reply(text: string): string {
+  return text.replace(BLOCK, "").trim();
+}
+
 export function lastBlock(text: string): unknown | undefined {
   let found: string | undefined;
   for (const match of text.matchAll(BLOCK)) found = match[1];
@@ -42,8 +48,6 @@ export const intakeResult = z.object({
   tier: z.enum(tiers),
   title: z.string().min(1),
   branch: z.string().regex(/^[a-z0-9][a-z0-9._/-]*$/),
-  summary: z.string().min(1),
-  acceptance: z.array(z.string()).default([]),
   skills: z.array(z.string()).default([]),
   new_repo: z.boolean().default(false),
   repo_description: z.string().optional(),
@@ -51,14 +55,12 @@ export const intakeResult = z.object({
 
 export const planResult = z.object({
   status: z.literal("done"),
-  summary: z.string().min(1),
   children: z.array(childSpec).default([]),
   slices: z.array(z.string().min(1)).default([]),
 });
 
 export const buildResult = z.object({
   status: z.enum(["done", "blocked", "needs_children"]),
-  summary: z.string().min(1),
   children: z.array(childSpec).default([]),
   pr_title: z.string().optional(),
   pr_body: z.string().optional(),
@@ -72,7 +74,6 @@ export const reviewResult = z.object({
 
 export const researchResult = z.object({
   status: z.literal("done"),
-  summary: z.string().min(1),
 });
 
 export type Parsed<T> =

@@ -11,6 +11,9 @@ export interface Wait {
   message: string;
   detail: string | null;
   agentId: string | null;
+  // The detail is the agent's last message without its workflow block. The
+  // Inbox shows it as the card, like a chat reply.
+  reply?: boolean;
 }
 
 export interface CheckResult {
@@ -282,7 +285,13 @@ export function toView(task: Task, all: Task[]): TaskView {
     skills: task.skills,
     parentId: task.parentId,
     childIds: task.childIds,
-    wait: task.wait?.detail ? { ...task.wait, detail: inboxMarkdown(task.wait.detail) } : task.wait,
+    wait: task.wait
+      ? {
+          ...task.wait,
+          detail: task.wait.detail ? inboxMarkdown(task.wait.detail) : null,
+          reply: task.wait.reply ?? false,
+        }
+      : null,
     skipped: task.skippedAt !== null,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,

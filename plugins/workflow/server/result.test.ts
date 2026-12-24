@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkCommand } from "./exec.ts";
-import { buildResult, intakeResult, latestAssistantText, parseBlock } from "./result.ts";
+import { buildResult, intakeResult, latestAssistantText, parseBlock, reply } from "./result.ts";
 import { addCost, Store, totalCost } from "./store.ts";
 
 const fence = "```";
@@ -93,4 +93,10 @@ test("Store gives old rows an empty skill list", () => {
   delete rows[0].skills;
   writeFileSync(file, JSON.stringify(rows));
   assert.deepEqual(new Store(file).get("t3")?.skills, []);
+});
+
+test("reply drops the workflow blocks and keeps the rest of the message", () => {
+  const text =
+    '### Plan\n\n- One\n\n```ts\nconst a = 1;\n```\n\n```workflow\n{"status": "done"}\n```\n';
+  assert.equal(reply(text), "### Plan\n\n- One\n\n```ts\nconst a = 1;\n```");
 });
