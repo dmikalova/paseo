@@ -24,7 +24,7 @@
     "provider": "claude",
     "model": "claude-opus-5-5",
     "thinkingOptionId": "medium",
-    "notes": "The default for the plan, build, review and research stages. 200k context."
+    "notes": "The default for the plan and research stages. 200k context."
   },
   {
     "id": "sonnet-medium",
@@ -33,14 +33,14 @@
     "provider": "claude",
     "model": "claude-sonnet-5-5",
     "thinkingOptionId": "medium",
-    "notes": "Intake stage. Trial: build stage at a lower cost than opus-medium. Compare the two in the validation runs."
+    "notes": "The default for the intake, review and conflicts stages, and the first paid step when a local build fails its check."
   },
   {
-    "id": "qwen-local",
-    "name": "Qwen local",
+    "id": "flint-local",
+    "name": "Flint local",
     "provider": "local",
-    "model": "qwen3:14b",
-    "notes": "Easy or repetitive build tasks. No cost. Slow on long prompts. Too small for intake: its 32k context fills on a long task."
+    "model": "flint",
+    "notes": "The default for the build stage, one plan slice per agent. No cost. About 70 tok/s on den, with a 192k context. A paid agent takes over at the second failed check."
   },
   {
     "id": "gemini-flash",

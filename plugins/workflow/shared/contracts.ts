@@ -93,7 +93,7 @@ export const cardActions: Record<WaitKind, ActionLabel[]> = {
 };
 
 export const profileIds = [
-  "qwen-local",
+  "flint-local",
   "sonnet-medium",
   "opus-medium",
   "opus-high",
@@ -121,7 +121,7 @@ export const lanes = ["paid", "local"] as const;
 export type Lane = (typeof lanes)[number];
 
 // Escalate moves one step up this list.
-export const escalation = ["qwen-local", "sonnet-medium", "opus-medium", "opus-high", "fable-high"];
+export const escalation = ["flint-local", "sonnet-medium", "opus-medium", "opus-high", "fable-high"];
 
 export const workflowSettings = defineSettings({
   id: "workflow",
@@ -146,16 +146,16 @@ export const workflowSettings = defineSettings({
       .object({
         intake: z.string().default("sonnet-medium"),
         plan: z.string().default("opus-medium"),
-        build: z.string().default("opus-medium"),
-        review: z.string().default("opus-medium"),
+        build: z.string().default("flint-local"),
+        review: z.string().default("sonnet-medium"),
         research: z.string().default("opus-medium"),
         conflicts: z.string().default("sonnet-medium"),
       })
       .default({
         intake: "sonnet-medium",
         plan: "opus-medium",
-        build: "opus-medium",
-        review: "opus-medium",
+        build: "flint-local",
+        review: "sonnet-medium",
         research: "opus-medium",
         conflicts: "sonnet-medium",
       }),

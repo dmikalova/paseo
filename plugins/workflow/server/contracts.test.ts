@@ -2,12 +2,12 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { cardActions, workflowSettings } from "../shared/contracts.ts";
 
-test("intake and conflicts default to Sonnet, the other stages to Opus medium", () => {
+test("build defaults to Flint, plan and research to Opus medium, the rest to Sonnet", () => {
   const expected = {
     intake: "sonnet-medium",
     plan: "opus-medium",
-    build: "opus-medium",
-    review: "opus-medium",
+    build: "flint-local",
+    review: "sonnet-medium",
     research: "opus-medium",
     conflicts: "sonnet-medium",
   };

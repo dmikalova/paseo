@@ -32,7 +32,7 @@ function queued(
       kind,
       agentId: kind === "send" ? `agent-${id}` : null,
       prompt: id,
-      profile: lane === "local" ? "qwen-local" : "sonnet-medium",
+      profile: lane === "local" ? "flint-local" : "sonnet-medium",
       cwd: null,
       workspaceId: null,
       background: false,

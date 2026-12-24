@@ -65,6 +65,10 @@ export interface Task {
   newRepo: { name: string; description: string } | null;
   // The child tasks of a Project plan, kept until you approve the plan.
   planChildren: ChildSpec[];
+  // The build slices of the plan, in order. A fresh agent builds each one.
+  slices: string[];
+  // The index of the slice in build.
+  slice: number;
   phase: Phase;
   wait: Wait | null;
   // When the current wait started. A new wait on a waiting task keeps it.
@@ -123,6 +127,8 @@ export class Store {
           resumeAfter: row.resumeAfter ?? null,
           newRepo: row.newRepo ?? null,
           planChildren: row.planChildren ?? [],
+          slices: row.slices ?? [],
+          slice: row.slice ?? 0,
           waitingSince: row.waitingSince ?? (row.wait ? row.updatedAt : null),
           focused: row.focused ?? false,
           skippedAt: row.skippedAt ?? null,
@@ -175,6 +181,8 @@ export class Store {
       resumeAfter: null,
       newRepo: null,
       planChildren: [],
+      slices: [],
+      slice: 0,
       phase: "intake",
       wait: null,
       waitingSince: null,

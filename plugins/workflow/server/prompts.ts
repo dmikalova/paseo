@@ -117,6 +117,7 @@ Block fields:
   - "### Risks": only real risks, or leave the section out.
   Do not send the user to the plan file.
 - "children": the child tasks in order${task.tier === "project" ? "" : ", or [] (only a Project has child tasks)"}
+- "slices": ${task.tier === "project" ? "[] (the child tasks hold the code)" : 'the build tasks of the plan in order, one title each, such as "Task 1: Add the queue". A fresh agent builds each slice with only TASK.md, the plan file and the code, so each slice must make sense alone and end in a green check and a commit. Give [] for a change that one agent builds in one go'}
 
 ${CHILD_FIELDS}`;
 }
@@ -128,11 +129,12 @@ export function buildPrompt(task: Task, note: string | null): string {
       : "";
   const plan =
     task.tier === "feature" || task.tier === "project"
-      ? `Follow the plan in docs/plans/${slug(task)}.md.\n`
+      ? `Follow the plan in docs/plans/${slug(task)}.md.\n${sliceLine(task)}`
       : "";
   return `You are the build stage of the workflow. ${TASK_FILE}
 ${noteLine(note)}${skillLine(task)}
-${debug}${plan}Use the incremental-implementation and test-driven-development skills. Run the check of the repo before each commit. Commit your work on this branch with conventional-commit messages.
+${debug}${plan}${READ_RULE}
+Use the incremental-implementation and test-driven-development skills. Run the check of the repo before each commit. Commit your work on this branch with conventional-commit messages.
 
 Do not push. Do not open a PR. Do not merge. After your turn, the workflow runs the check command, then a review, then pushes and opens the PR.
 
@@ -144,10 +146,22 @@ Block fields:
 - "status": "done"; "needs_children" if work in another repo must merge first; or "blocked" if you cannot finish without the user
 - "summary": what you changed, in short; for "blocked", what blocks you and your questions, with the context, options and recommendation for each
 - "children": for "needs_children", the child tasks in order, else []
-- "pr_title": a conventional-commit title, under 70 characters
-- "pr_body": the PR description in Markdown: what changed and why, and how you tested it
+- "pr_title": a conventional-commit title, under 70 characters${task.slices.length > 1 ? ", for the whole task, not only this slice" : ""}
+- "pr_body": the PR description in Markdown: what changed and why, and how you tested it${task.slices.length > 1 ? ". Cover the whole task: the slices before this one are in `git log`" : ""}
 
 ${CHILD_FIELDS}`;
+}
+
+// Large reads fill the context, and a local model compacts and loses its
+// place when it fills.
+const READ_RULE =
+  "Read large files in parts: grep for the lines you need, then read only that line range. Do not read a whole file of more than 300 lines.";
+
+function sliceLine(task: Task): string {
+  if (task.slices.length < 2) return "";
+  const n = task.slice + 1;
+  const earlier = n > 1 ? " The slices before it are committed on this branch." : "";
+  return `Build only slice ${n} of ${task.slices.length}: "${task.slices[task.slice]}".${earlier} Do not start a later slice: after your commit and a green check, the workflow starts a fresh agent on the next one.\n`;
 }
 
 export function checkFailedPrompt(

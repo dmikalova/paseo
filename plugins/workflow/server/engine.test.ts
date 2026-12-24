@@ -40,7 +40,7 @@ function fakeDaemon(agents: FakeAgent[] = []) {
         config: {
           agentProfiles: [
             { id: "sonnet-medium", provider: "claude", model: "claude-sonnet-5-5" },
-            { id: "qwen-local", provider: "local", model: "qwen3:14b" },
+            { id: "flint-local", provider: "local", model: "flint" },
           ],
         },
       }),
@@ -133,19 +133,19 @@ test("5 starts run one paid intake and queue 4, which start in order", async () 
 test("a paid turn and a local turn run together, and a second local turn queues", async () => {
   const { engine, daemon, settings, end } = setup();
   await engine.start("paid");
-  settings.profiles.intake = "qwen-local";
+  settings.profiles.intake = "flint-local";
   await engine.start("local 1");
   const third = await engine.start("local 2");
   await settle();
   assert.deepEqual(
     daemon.agents.map((a) => a.provider),
-    ["claude/claude-sonnet-5-5", "local/qwen3:14b"],
+    ["claude/claude-sonnet-5-5", "local/flint"],
   );
   assert.equal(third.agentId, null);
 
   await end("agent-2");
   assert.equal(daemon.agents.length, 3);
-  assert.equal(daemon.agents[2].provider, "local/qwen3:14b");
+  assert.equal(daemon.agents[2].provider, "local/flint");
 });
 
 test("stop on a queued task closes it without an agent, and stop on a running task starts the next", async () => {

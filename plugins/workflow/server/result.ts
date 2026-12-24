@@ -53,6 +53,7 @@ export const planResult = z.object({
   status: z.literal("done"),
   summary: z.string().min(1),
   children: z.array(childSpec).default([]),
+  slices: z.array(z.string().min(1)).default([]),
 });
 
 export const buildResult = z.object({

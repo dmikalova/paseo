@@ -30,6 +30,7 @@ import {
   type Parsed,
 } from "./result.ts";
 import { laneOf, pick } from "./lanes.ts";
+import { afterFailedCheck, afterGreenCheck } from "./slices.ts";
 import {
   activeStage,
   addCost,
@@ -397,6 +398,7 @@ export class Engine {
       });
       return;
     }
+    this.store.update(task, { slices: parsed.slices, slice: 0 });
     await this.startBuild(task, null);
   }
 
@@ -585,10 +587,11 @@ export class Engine {
   }
 
   private async startBuild(task: Task, note: string | null, profile?: string): Promise<void> {
+    const slice = task.slices.length > 1 ? `: ${task.slices[task.slice]}` : "";
     this.store.update(
       task,
       { phase: "build", checkAttempts: 0, reviewAttempts: 0 },
-      "Build started",
+      `Build started${slice}`,
     );
     await this.createAgent(task, "build", {
       workspaceId: task.workspaceId!,
@@ -633,7 +636,7 @@ export class Engine {
       { lastCheck: { command: display, ok, tail: output, at: new Date().toISOString() } },
       ok ? "Check passed" : `Check failed (${result.code})`,
     );
-    if (ok) return this.startReview(task);
+    if (ok) return this.afterGreenCheck(task);
     const attempt = task.checkAttempts + 1;
     return this.checkFailed(
       task,
@@ -652,7 +655,17 @@ export class Engine {
     const settings = await this.settings();
     const attempt = task.checkAttempts + 1;
     this.store.update(task, { checkAttempts: attempt });
-    if (attempt >= settings.maxAttempts) {
+    const profile = task.profiles.build ?? settings.profiles.build;
+    const next = afterFailedCheck(attempt, settings.maxAttempts, await this.laneFor(profile));
+    if (next === "escalate") {
+      await this.escalateBuild(
+        task,
+        `The local agent failed the check ${attempt} times. Fix it and finish the work. Command: \`${command}\`\n\n\`\`\`\n${tail(detail, 40)}\n\`\`\``,
+        null,
+      );
+      return;
+    }
+    if (next === "wait") {
       this.wait(task, {
         kind: "check",
         message: `The check failed ${attempt} times: ${command}`,
@@ -662,6 +675,13 @@ export class Engine {
       return;
     }
     await this.sendToBuild(task, prompt);
+  }
+
+  private async afterGreenCheck(task: Task): Promise<void> {
+    const next = afterGreenCheck(task);
+    if (next.kind === "review") return this.startReview(task);
+    this.store.update(task, { slice: next.index });
+    await this.startBuild(task, null);
   }
 
   private async startReview(task: Task): Promise<void> {
