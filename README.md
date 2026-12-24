@@ -149,6 +149,19 @@ The cost is the `total_cost_usd` that Claude reports. With the subscription toke
 - The plugin starts its agents in the `bypassPermissions` mode, so a build does not stop for each tool call. A permission request still shows in the Inbox.
 - The intake and research agents run in background workspaces. Open them with **Talk**.
 
+### Lanes
+
+The plugin runs its agent turns in two lanes, so paid agents do not run in parallel:
+
+- **Paid:** agents on Claude or Antigravity. One turn at a time by default.
+- **Local:** agents on the `local` provider, the den model server. The GPU serves one agent at a time, so one turn at a time by default.
+
+One paid turn and one local turn can run at the same time. A turn that has no room waits in its lane queue, and the Running list shows it with a `queued · paid #2` chip. A turn holds its slot from the prompt to the end of the turn. A task that waits for you holds no slot. The check, the push and the merge use no agent, so they use no slot. Agents that you start outside the workflow do not count.
+
+The queue starts work that is close to done first: a prompt to an agent that already runs a task, and the build, review and conflicts stages. Then plan and research, then intake. In each group, the turn that queued first starts first. **Stop** on a queued task closes it, and no agent starts for it.
+
+Change the limits in **Settings → Plugins → Workflow → Limits**: **Paid agents at once** and **Local agents at once**, from 1 to 4 or **No limit**. Set **Paid agents at once** to **No limit** on the work instance (`paseo-work`), so its agents run in parallel. A lower limit does not stop the running turns.
+
 ### Roadmap
 
 The stage agents write their summaries and questions for the Inbox, like a chat reply: Markdown sections, with the context, options and a recommendation for each question. A plan card has a "Decisions for you" section; answer it in the note when you approve the plan. The Inbox puts file paths in code format, because Paseo otherwise links names such as `plan.md` to pages that do not exist.
@@ -161,7 +174,7 @@ The plugin uses the Notion API with the token that `paseo-setup` writes to `/tmp
 
 ### State
 
-The plugin keeps its tasks in `~/.paseo/workflow/tasks.json`. After a restart, the plugin continues each task whose agent finished while the plugin was down.
+The plugin keeps its tasks in `~/.paseo/workflow/tasks.json`. After a restart, the plugin continues each task whose agent finished while the plugin was down. The lane queues and slots are in the same file. After a restart, and every minute, the plugin frees the slot of an agent that has no active turn.
 
 ### Develop
 

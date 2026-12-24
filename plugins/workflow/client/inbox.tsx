@@ -129,7 +129,11 @@ function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
     <View style={styles.row}>
       {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
       <Chip text={task.phase} styles={styles} />
-      {task.activeProfile ? <Chip text={task.activeProfile} styles={styles} /> : null}
+      {task.queued ? (
+        <Chip text={`queued · ${task.queued.lane} #${task.queued.position}`} styles={styles} />
+      ) : task.activeProfile ? (
+        <Chip text={task.activeProfile} styles={styles} />
+      ) : null}
       <Text style={styles.muted}>about ${task.costUsd.toFixed(2)}</Text>
       {task.lastCheck ? (
         <Text style={styles.muted}>

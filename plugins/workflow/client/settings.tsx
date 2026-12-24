@@ -23,6 +23,11 @@ const stages: { stage: Stage; label: string; hint: string }[] = [
 
 const profileOptions = profileIds.map((id) => ({ label: id, value: id }));
 const attemptOptions = ["1", "2", "3", "4", "5"].map((n) => ({ label: n, value: n }));
+// 0 is no limit, as in the lanes setting.
+const laneOptions = [
+  ...["1", "2", "3", "4"].map((n) => ({ label: n, value: n })),
+  { label: "No limit", value: "0" },
+];
 
 export function WorkflowSettingsScreen() {
   const settings = useSettings(workflowSettings);
@@ -56,6 +61,24 @@ export function WorkflowSettingsScreen() {
             value={String(values.maxAttempts)}
             options={attemptOptions}
             onValueChange={(value) => save({ ...values, maxAttempts: Number(value) })}
+          />
+          <SettingsSelect
+            label="Paid agents at once"
+            hint="Claude and Antigravity agent turns. More wait in a queue."
+            value={String(values.lanes.paid)}
+            options={laneOptions}
+            onValueChange={(value) =>
+              save({ ...values, lanes: { ...values.lanes, paid: Number(value) } })
+            }
+          />
+          <SettingsSelect
+            label="Local agents at once"
+            hint="Agent turns on the den model server. More wait in a queue."
+            value={String(values.lanes.local)}
+            options={laneOptions}
+            onValueChange={(value) =>
+              save({ ...values, lanes: { ...values.lanes, local: Number(value) } })
+            }
           />
           <SettingsSelect
             label="Instance"

@@ -11,6 +11,8 @@ import { pin, skip } from "./server/queue.ts";
 import { Store, toView } from "./server/store.ts";
 
 const POLL_MS = 10 * 60_000;
+// A lane slot whose turn_ended hook got lost frees within about a minute.
+const RECONCILE_MS = 60_000;
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(workflowSettings);
@@ -24,10 +26,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listTasks, ({ includeFinished }, { paseo }) => {
     engine.attach(paseo);
     const queue = pin(store);
-    const tasks = store
-      .all()
-      .filter((task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"));
-    return { tasks: tasks.map(toView), queue };
+    const all = store.all();
+    const tasks = all.filter(
+      (task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"),
+    );
+    return { tasks: tasks.map((task) => toView(task, all)), queue };
   });
 
   server.handle(skipTask, ({ taskId }) => ({ ok: skip(store, taskId) }));
@@ -62,6 +65,12 @@ export default function contribute(server: PluginServerContext) {
   const timer = setInterval(() => {
     engine.poll().catch((error) => console.error("[workflow] poll failed:", error));
   }, POLL_MS);
+  const lanes = setInterval(() => {
+    engine.reconcile().catch((error) => console.error("[workflow] reconcile failed:", error));
+  }, RECONCILE_MS);
 
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    clearInterval(lanes);
+  };
 }

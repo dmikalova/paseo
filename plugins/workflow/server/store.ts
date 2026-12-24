@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import type { Lane, Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import { position } from "./lanes.ts";
 import { inboxMarkdown } from "./markdown.ts";
 import type { ChildSpec } from "./result.ts";
 
@@ -17,6 +18,28 @@ export interface CheckResult {
   ok: boolean;
   tail: string;
   at: string;
+}
+
+// An agent turn that waits for a lane slot. The engine starts it when the lane has room.
+export interface QueuedTurn {
+  lane: Lane;
+  stage: Stage;
+  // "create" makes a new agent; "send" wakes the stage's idle agent.
+  kind: "create" | "send";
+  agentId: string | null;
+  prompt: string;
+  profile: string;
+  cwd: string | null;
+  workspaceId: string | null;
+  background: boolean;
+  queuedAt: string;
+}
+
+// The turn that holds a lane slot. agentId and startedAt are null while it starts.
+export interface RunningTurn {
+  lane: Lane;
+  agentId: string | null;
+  startedAt: string | null;
 }
 
 export interface Task {
@@ -67,6 +90,10 @@ export interface Task {
   notionUrl: string | null;
   // Cost per agent. The last reported value finds a cumulative report.
   cost: Record<string, { total: number; last: number }>;
+  // A task has at most one agent turn in flight. The queued turn stays until
+  // its agent starts, so a restart in between starts it again.
+  queuedTurn: QueuedTurn | null;
+  runningTurn: RunningTurn | null;
   log: { at: string; text: string }[];
 }
 
@@ -99,6 +126,8 @@ export class Store {
           waitingSince: row.waitingSince ?? (row.wait ? row.updatedAt : null),
           focused: row.focused ?? false,
           skippedAt: row.skippedAt ?? null,
+          queuedTurn: row.queuedTurn ?? null,
+          runningTurn: row.runningTurn ?? null,
         });
       }
     } catch (error) {
@@ -166,6 +195,8 @@ export class Store {
       notionPageId: null,
       notionUrl: null,
       cost: {},
+      queuedTurn: null,
+      runningTurn: null,
       log: [],
     };
     this.tasks.set(task.id, task);
@@ -228,8 +259,10 @@ export function activeStage(task: Task): Stage | null {
   }
 }
 
-export function toView(task: Task): TaskView {
+// all is every task, for the place in the lane queue.
+export function toView(task: Task, all: Task[]): TaskView {
   const stage = activeStage(task);
+  const turn = task.queuedTurn;
   return {
     id: task.id,
     title: task.title,
@@ -245,6 +278,10 @@ export function toView(task: Task): TaskView {
     skipped: task.skippedAt !== null,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,
+    queued:
+      turn && !task.runningTurn
+        ? { lane: turn.lane, position: position(all, task), stage: turn.stage }
+        : null,
     workspaceId: task.workspaceId,
     costUsd: totalCost(task),
     checkAttempts: task.checkAttempts,
