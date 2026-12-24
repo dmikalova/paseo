@@ -1,11 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import {
-  actOnTask,
-  listTasks,
-  skipTask,
-  startTask,
-  workflowSettings,
-} from "./shared/contracts.ts";
+import { actOnTask, listTasks, skipTask, startTask, workflowSettings } from "./shared/contracts.ts";
 import { Engine } from "./server/engine.ts";
 import { pin, skip } from "./server/queue.ts";
 import { Store, toView } from "./server/store.ts";

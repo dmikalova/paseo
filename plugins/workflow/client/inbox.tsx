@@ -182,11 +182,7 @@ function WaitCard(props: {
   const buttons = cardActions[wait.kind];
   const talkTo = wait.agentId ?? task.activeAgentId;
   return (
-    <View
-      role="region"
-      accessibilityLabel="Needs you"
-      style={[styles.card, styles.focus]}
-    >
+    <View role="region" accessibilityLabel="Needs you" style={[styles.card, styles.focus]}>
       <Project task={task} styles={styles} />
       <Text style={styles.heading}>{task.title}</Text>
       <Meta task={task} styles={styles} />
@@ -229,12 +225,7 @@ function WaitCard(props: {
           />
         ) : null}
         {props.onLater ? (
-          <Button
-            label="Later"
-            styles={styles}
-            disabled={props.busy}
-            onPress={props.onLater}
-          />
+          <Button label="Later" styles={styles} disabled={props.busy} onPress={props.onLater} />
         ) : null}
       </View>
     </View>
@@ -242,11 +233,7 @@ function WaitCard(props: {
 }
 
 // A waiting task that is not the card yet. You act on it when it is the card.
-function UpNextRow(props: {
-  task: TaskView;
-  styles: Styles;
-  onTalk?: (agentId: string) => void;
-}) {
+function UpNextRow(props: { task: TaskView; styles: Styles; onTalk?: (agentId: string) => void }) {
   const { task, styles } = props;
   const talkTo = task.wait?.agentId ?? task.activeAgentId;
   return (
@@ -511,9 +498,7 @@ export function Inbox({ theme, layout, navigation }: PluginScreenProps) {
 
       <NewTask styles={styles} />
 
-      {upNext.length > 0 ? (
-        <Text style={styles.heading}>Up next ({upNext.length})</Text>
-      ) : null}
+      {upNext.length > 0 ? <Text style={styles.heading}>Up next ({upNext.length})</Text> : null}
       {upNext.map((task) => (
         <UpNextRow key={task.id} task={task} styles={styles} onTalk={talk} />
       ))}

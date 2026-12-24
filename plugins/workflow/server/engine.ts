@@ -1062,8 +1062,7 @@ export class Engine {
       default: {
         const stage = activeStage(task);
         const agentId = stage ? task.agents[stage] : undefined;
-        if (agentId)
-          await this.send(task, agentId, "Continue. End with the workflow block.");
+        if (agentId) await this.send(task, agentId, "Continue. End with the workflow block.");
       }
     }
   }
@@ -1214,7 +1213,8 @@ export class Engine {
       Object.assign(slot, { agentId, startedAt: new Date().toISOString() });
       this.store.update(task, { queuedTurn: null });
     } catch (error) {
-      if (task.runningTurn === slot) this.store.update(task, { queuedTurn: null, runningTurn: null });
+      if (task.runningTurn === slot)
+        this.store.update(task, { queuedTurn: null, runningTurn: null });
       this.kick();
       throw error;
     }

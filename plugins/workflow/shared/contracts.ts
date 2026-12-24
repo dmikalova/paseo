@@ -121,7 +121,13 @@ export const lanes = ["paid", "local"] as const;
 export type Lane = (typeof lanes)[number];
 
 // Escalate moves one step up this list.
-export const escalation = ["flint-local", "sonnet-medium", "opus-medium", "opus-high", "fable-high"];
+export const escalation = [
+  "flint-local",
+  "sonnet-medium",
+  "opus-medium",
+  "opus-high",
+  "fable-high",
+];
 
 export const workflowSettings = defineSettings({
   id: "workflow",

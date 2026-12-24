@@ -46,7 +46,10 @@ test("buildPrompt names one slice of the plan and asks for a PR text for the who
     slice: 1,
   } as unknown as Task;
   const prompt = buildPrompt(task, null);
-  assert.match(prompt, /Build only slice 2 of 3: "Task 2: Later"\. The slices before it are committed/);
+  assert.match(
+    prompt,
+    /Build only slice 2 of 3: "Task 2: Later"\. The slices before it are committed/,
+  );
   assert.match(prompt, /for the whole task, not only this slice/);
   assert.match(prompt, /Read large files in parts/);
 });

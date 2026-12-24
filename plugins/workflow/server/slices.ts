@@ -17,7 +17,11 @@ export type AfterFailedCheck = "retry" | "escalate" | "wait";
 
 // A local model that fails the check twice rarely fixes it on a third try, so
 // a paid agent takes over the branch instead.
-export function afterFailedCheck(attempt: number, maxAttempts: number, lane: Lane): AfterFailedCheck {
+export function afterFailedCheck(
+  attempt: number,
+  maxAttempts: number,
+  lane: Lane,
+): AfterFailedCheck {
   if (lane === "local" && attempt >= LOCAL_CHECK_ATTEMPTS) return "escalate";
   if (attempt >= maxAttempts) return "wait";
   return "retry";
