@@ -21,6 +21,18 @@ ARG MAGE_VERSION=1.17.2
 ARG LEFTHOOK_VERSION=2.2.2
 # renovate: datasource=github-releases depName=dmikalova/project-standards
 ARG PROJECT_STANDARDS_VERSION=1.36.0
+# renovate: datasource=npm depName=vite-plus
+ARG VITE_PLUS_VERSION=1.12.0
+# renovate: datasource=npm depName=pnpm
+ARG PNPM_VERSION=12.30.1
+# renovate: datasource=github-releases depName=denoland/deno
+ARG DENO_VERSION=2.9.10
+# renovate: datasource=github-releases depName=opentofu/opentofu
+ARG OPENTOFU_VERSION=1.13.13
+# renovate: datasource=github-releases depName=terramate-io/terramate
+ARG TERRAMATE_VERSION=0.17.4
+# renovate: datasource=github-releases depName=getsops/sops
+ARG SOPS_VERSION=3.13.3
 
 USER root
 
@@ -45,6 +57,47 @@ RUN set -eux; \
       GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/gocache /usr/local/go/bin/go install "$pkg"; \
     done; \
     rm -rf /tmp/go /tmp/gocache
+
+# The tools that the shared lefthook hooks of project-standards call: vp for
+# Node projects, deno, tofu and terramate. The infrastructure stacks read SOPS
+# files, so sops is here too. vp needs pnpm to install the packages of a
+# project. The vp of this package ignores the version that a project pins, so
+# the wrapper in usr/local/bin/vp replaces its link.
+RUN set -eux; \
+    npm install -g "vite-plus@${VITE_PLUS_VERSION}" "pnpm@${PNPM_VERSION}"; \
+    npm cache clean --force; \
+    rm /usr/local/bin/vp
+
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) deno_arch=x86_64; terramate_arch=x86_64 ;; \
+      arm64) deno_arch=aarch64; terramate_arch=arm64 ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    deno="deno-${deno_arch}-unknown-linux-gnu.zip"; \
+    tofu="tofu_${OPENTOFU_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    terramate="terramate_${TERRAMATE_VERSION}_linux_${terramate_arch}.tar.gz"; \
+    sops="sops-v${SOPS_VERSION}.linux.${TARGETARCH}"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends unzip; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir /tmp/tools; \
+    cd /tmp/tools; \
+    fetch() { \
+      curl -fsSL -o "$3" "https://github.com/$1/$3"; \
+      curl -fsSL -o sums "https://github.com/$1/$2"; \
+      grep -F "  $3" sums | sha256sum -c -; \
+    }; \
+    fetch "denoland/deno/releases/download/v${DENO_VERSION}" "${deno}.sha256sum" "$deno"; \
+    fetch "opentofu/opentofu/releases/download/v${OPENTOFU_VERSION}" "tofu_${OPENTOFU_VERSION}_SHA256SUMS" "$tofu"; \
+    fetch "terramate-io/terramate/releases/download/v${TERRAMATE_VERSION}" checksums.txt "$terramate"; \
+    fetch "getsops/sops/releases/download/v${SOPS_VERSION}" "sops-v${SOPS_VERSION}.checksums.txt" "$sops"; \
+    unzip -q "$deno" deno -d /usr/local/bin; \
+    tar -xzf "$tofu" -C /usr/local/bin --no-same-owner tofu; \
+    tar -xzf "$terramate" -C /usr/local/bin --no-same-owner terramate; \
+    install -m 0755 "$sops" /usr/local/bin/sops; \
+    cd /; \
+    rm -rf /tmp/tools
 
 # Rootless podman, so that agents can build and run containers. podman-docker
 # gives the docker command. newuidmap and newgidmap get file capabilities in
@@ -84,10 +137,13 @@ ENV ENABLE_TOOL_SEARCH=true
 ENV XDG_RUNTIME_DIR=/tmp/run-paseo
 
 # Download caches go under ~/.cache. den mounts a cache area there, so the
-# caches stay out of the backup of the home directory.
+# caches stay out of the backup of the home directory. OpenTofu shares its
+# providers between all stacks. It does not make this folder, so paseo-setup
+# does.
 ENV GOMODCACHE=/home/paseo/.cache/go-mod \
     npm_config_cache=/home/paseo/.cache/npm \
-    npm_config_store_dir=/home/paseo/.cache/pnpm-store
+    npm_config_store_dir=/home/paseo/.cache/pnpm-store \
+    TF_PLUGIN_CACHE_DIR=/home/paseo/.cache/tofu-plugins
 
 # Managed settings: agents and project files cannot override these keys.
 # paseo: the agent profiles and the system prompt, see the README.
@@ -95,8 +151,8 @@ ENV GOMODCACHE=/home/paseo/.cache/go-mod \
 # containers, subuid and subgid: the nested podman setup.
 COPY etc/ /etc/
 # paseo-setup is the start-up setup script, paseo-trust marks folders as
-# trusted in Claude Code, and notion-mcp starts the Notion MCP server. See the
-# README.
+# trusted in Claude Code, notion-mcp starts the Notion MCP server, and vp runs
+# the Vite+ of the project. See the README.
 COPY --chmod=0755 usr/local/bin/ /usr/local/bin/
 # The agent skills and the references that they cite. paseo-setup links them
 # into the skills folder of each agent. See the README.

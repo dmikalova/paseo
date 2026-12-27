@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run the Vite+ that the project installed, or the one in the image when there
+# is none. The npm package does not do this: it always runs its own oxlint,
+# oxfmt and Vitest, and these can fail on the config of an older version.
+set -euo pipefail
+
+dir="$PWD"
+while [[ -n "$dir" ]]; do
+  if [[ -x "${dir}/node_modules/.bin/vp" ]]; then
+    exec "${dir}/node_modules/.bin/vp" "$@"
+  fi
+  dir="${dir%/*}"
+done
+
+exec /usr/local/lib/node_modules/vite-plus/bin/vp "$@"

@@ -15,6 +15,11 @@ if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
   chmod 0700 "$XDG_RUNTIME_DIR"
 fi
 
+# OpenTofu fails when its provider cache is set but does not exist.
+if [[ -n "${TF_PLUGIN_CACHE_DIR:-}" ]]; then
+  mkdir -p "$TF_PLUGIN_CACHE_DIR" || log "cannot make ${TF_PLUGIN_CACHE_DIR}"
+fi
+
 # A bad key or passphrase must not stop the container, or it restarts in a
 # loop. Signing stays off and the ruleset rejects the unsigned commits.
 setup_signing() {
