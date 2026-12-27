@@ -1,12 +1,12 @@
 # The Paseo image that den runs: upstream Paseo plus the agent CLIs and the
 # tools that the standard project check needs.
 # renovate: datasource=docker depName=ghcr.io/getpaseo/paseo
-ARG PASEO_VERSION=0.13.0
+ARG PASEO_VERSION=0.22.4
 FROM ghcr.io/getpaseo/paseo:${PASEO_VERSION}
 
 ARG TARGETARCH
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.310
+ARG CLAUDE_CODE_VERSION=2.1.358
 # renovate: datasource=npm depName=@notionhq/notion-mcp-server
 ARG NOTION_MCP_VERSION=2.5.2
 # renovate: datasource=npm depName=chrome-devtools-mcp
