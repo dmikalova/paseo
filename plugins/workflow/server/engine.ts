@@ -869,7 +869,7 @@ export class Engine {
         await this.startBuild(task, note);
         return "Build started";
       case "question":
-        await this.send(task, wait.agentId!, note ?? "Continue.");
+        await this.send(task, wait.agentId!, prompts.continuePrompt(activeStage(task), note));
         return "Sent";
       case "check":
         if (action === "escalate")

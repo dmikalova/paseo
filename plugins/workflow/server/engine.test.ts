@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { workflowSettings, type WorkflowSettings } from "../shared/contracts.ts";
 import { Engine } from "./engine.ts";
-import { resumePrompt } from "./prompts.ts";
+import { continuePrompt, resumePrompt } from "./prompts.ts";
 import { Store, toView } from "./store.ts";
 
 type PaseoApi = Parameters<Engine["attach"]>[0];
@@ -188,7 +188,7 @@ test("an answer to a waiting agent goes ahead of the new intakes", async () => {
   assert.equal(toView(store.get(first.taskId)!, store.all()).queued?.position, 1);
 
   await end("agent-2");
-  assert.deepEqual(daemon.agents[0].sent, ["Use the paseo repo."]);
+  assert.deepEqual(daemon.agents[0].sent, [continuePrompt("intake", "Use the paseo repo.")]);
   assert.equal(store.get(third.taskId)!.agents.intake, undefined);
 });
 
@@ -312,6 +312,29 @@ test("the intake card is the agent's reply without its workflow block", async ()
   assert.equal(task.wait?.reply, true);
   assert.equal(task.summary, text);
   assert.deepEqual(task.acceptance, []);
+});
+
+test("Continue asks an agent that forgot its block for the block", async () => {
+  const { store, engine, daemon, end } = setup();
+  const { taskId } = await engine.start("first");
+  await settle();
+  daemon.agents[0].reply = "The work is complete.";
+  await end("agent-1");
+  assert.equal(store.get(taskId)!.wait?.kind, "question");
+  await engine.act(taskId, "approve");
+  await settle();
+  assert.deepEqual(daemon.agents[0].sent, [continuePrompt("intake", null)]);
+  assert.match(daemon.agents[0].sent[0], /^Continue\.\n[^]*"workflow" block/);
+
+  await end("agent-1");
+  await engine.act(taskId, "approve", "Use the first option");
+  await settle();
+  assert.match(daemon.agents[0].sent[1], /^Use the first option\n[^]*"workflow" block/);
+});
+
+test("the build stage gets the fields of its block", () => {
+  assert.match(continuePrompt("build", null), /"pr_title"/);
+  assert.doesNotMatch(continuePrompt("review", null), /"pr_title"/);
 });
 
 test("a usage limit pauses the paid lane and resumes the same agent", async () => {

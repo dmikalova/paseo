@@ -1,4 +1,4 @@
-import { focusSkills, type FocusSkill } from "../shared/contracts.ts";
+import { focusSkills, type FocusSkill, type Stage } from "../shared/contracts.ts";
 import type { ChildSpec } from "./result.ts";
 import type { Task } from "./store.ts";
 
@@ -261,6 +261,19 @@ function slug(task: Task): string {
 
 export function limitPrompt(): string {
   return `A usage limit stopped your last turn, and it has reset. Check the state of the files and git, then continue the same stage where you left off. End with the workflow block as before.`;
+}
+
+// The answer to a turn that ended without a block. An agent that is done but
+// forgot the block replies to a bare "Continue." the same way each time, so
+// this asks for the block by its fields.
+export function continuePrompt(stage: Stage | null, note: string | null): string {
+  const fields =
+    stage === "build"
+      ? ' For this stage, the object has "status", "pr_title" and "pr_body", as in your first instructions: {"status": "done", "pr_title": "fix: ...", "pr_body": "..."}.'
+      : "";
+  return `${note ?? "Continue."}
+
+The workflow goes on only after a message that ends with the workflow block. If the work of this stage is done, do not only say so: end your reply with the fenced "workflow" block.${fields} If work is left, do it first, then end with the block. Leave the block out only if you need an answer from the user.`;
 }
 
 export function resumePrompt(): string {
