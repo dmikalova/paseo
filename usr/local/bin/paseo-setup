@@ -72,7 +72,7 @@ const keep = new Set(
     .map((s) => s.trim())
     .filter(Boolean),
 );
-const builtin = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse"];
+const builtin = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse", "mistral-vibe"];
 
 let config = {};
 try {
