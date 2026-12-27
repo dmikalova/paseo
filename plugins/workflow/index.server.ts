@@ -2,7 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { actOnTask, listTasks, skipTask, startTask, workflowSettings } from "./shared/contracts.ts";
 import { Engine } from "./server/engine.ts";
 import { pin, skip } from "./server/queue.ts";
-import { Store, toView } from "./server/store.ts";
+import { Store, toView, usageSummary } from "./server/store.ts";
 
 const POLL_MS = 10 * 60_000;
 // A lane slot whose turn_ended hook got lost frees within about a minute.
@@ -24,7 +24,7 @@ export default function contribute(server: PluginServerContext) {
     const tasks = all.filter(
       (task) => includeFinished || (task.phase !== "done" && task.phase !== "closed"),
     );
-    return { tasks: tasks.map((task) => toView(task, all)), queue };
+    return { tasks: tasks.map((task) => toView(task, all)), queue, totals: usageSummary(all) };
   });
 
   server.handle(skipTask, ({ taskId }) => ({ ok: skip(store, taskId) }));

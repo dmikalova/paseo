@@ -264,7 +264,7 @@ lanes.ts (Lane, laneOf, order, pick, position)  +  contracts (lanes setting, Tas
 ### Task 1: Lane rules and data model
 
 **Description:** Add `server/lanes.ts` with `Lane`, `laneOf`, the bucket table, `pick(tasks,
-limits)` (the queued tasks that may start now) and `position(tasks, task)`. Add the `lanes`
+limits)`(the queued tasks that may start now) and`position(tasks, task)`. Add the`lanes`
 setting and `TaskView.queued` to `shared/contracts.ts`. Add `queuedTurn` and `runningTurn` to
 `Task`, the old-row backfill, and `toView.queued`.
 

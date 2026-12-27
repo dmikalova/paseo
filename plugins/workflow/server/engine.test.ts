@@ -55,6 +55,7 @@ function fakeDaemon(agents: FakeAgent[] = []) {
         },
         pendingPermissions: [],
         lastUsage: undefined,
+        current: () => null,
         refresh: async () => null,
         send: async (text: string) => {
           find(id).sent.push(text);
