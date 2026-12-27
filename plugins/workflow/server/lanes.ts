@@ -37,10 +37,22 @@ function waiting(tasks: Task[], lane: Lane): Task[] {
     );
 }
 
+/** Returns when the provider's usage limit lifts, or null if it has none now. */
+export function pausedUntil(tasks: Task[], provider: string, now: Date): string | null {
+  const times = tasks.flatMap(({ queuedTurn: turn }) =>
+    turn?.provider === provider && turn.notBefore && new Date(turn.notBefore) > now
+      ? [turn.notBefore]
+      : [],
+  );
+  return times.sort().at(-1) ?? null;
+}
+
 // The queued turns that may start now.
-export function pick(tasks: Task[], limits: Limits): Task[] {
+export function pick(tasks: Task[], limits: Limits, now = new Date()): Task[] {
   return lanes.flatMap((lane) => {
-    const queue = waiting(tasks, lane);
+    const queue = waiting(tasks, lane).filter(
+      (task) => !pausedUntil(tasks, task.queuedTurn!.provider, now),
+    );
     if (limits[lane] === 0) return queue;
     const busy = tasks.filter((task) => task.runningTurn?.lane === lane).length;
     return queue.slice(0, Math.max(0, limits[lane] - busy));

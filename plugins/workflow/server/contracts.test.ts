@@ -4,12 +4,12 @@ import { cardActions, workflowSettings } from "../shared/contracts.ts";
 
 test("build defaults to Flint, plan and research to Opus medium, the rest to Sonnet", () => {
   const expected = {
-    intake: "sonnet-medium",
+    intake: "credit-sonnet-medium",
     plan: "opus-medium",
     build: "flint-local",
-    review: "sonnet-medium",
+    review: "credit-sonnet-medium",
     research: "opus-medium",
-    conflicts: "sonnet-medium",
+    conflicts: "credit-sonnet-medium",
   };
   assert.deepEqual(workflowSettings.schema.parse({}).profiles, expected);
   assert.deepEqual(workflowSettings.schema.parse({ profiles: {} }).profiles, expected);

@@ -33,6 +33,7 @@ function queued(
       agentId: kind === "send" ? `agent-${id}` : null,
       prompt: id,
       profile: lane === "local" ? "flint-local" : "sonnet-medium",
+      provider: lane === "local" ? "local" : "claude",
       cwd: null,
       workspaceId: null,
       background: false,
@@ -123,7 +124,12 @@ test("toView shows a queued task with its lane, position and stage", () => {
   const store = new Store(tempFile());
   queued(store, "a", "paid", "intake", 1);
   const b = queued(store, "b", "paid", "intake", 2);
-  assert.deepEqual(toView(b, store.all()).queued, { lane: "paid", position: 2, stage: "intake" });
+  assert.deepEqual(toView(b, store.all()).queued, {
+    lane: "paid",
+    position: 2,
+    stage: "intake",
+    until: null,
+  });
   const r = running(store, "r", "paid");
   assert.equal(toView(r, store.all()).queued, null);
 });

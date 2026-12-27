@@ -48,10 +48,21 @@ prepare_signing_key() {
   log "commit and tag signing enabled"
 }
 
+# The key goes to tmpfs, so no file in the home holds it.
+write_credit_key() {
+  local dir=/tmp/paseo-secrets
+  mkdir -p "$dir"
+  chmod 0700 "$dir"
+  rm -f "${dir}/anthropic-key"
+  [[ -n "${PASEO_SETUP_ANTHROPIC_API_KEY:-}" ]] || return 0
+  (umask 077 && printf '%s' "$PASEO_SETUP_ANTHROPIC_API_KEY" >"${dir}/anthropic-key")
+}
+
 setup_providers() {
   [[ -n "${PASEO_SETUP_PROVIDERS:-}" || -n "${PASEO_SETUP_LOCAL_URL:-}" ]] || return 0
 
   mkdir -p "$PASEO_HOME"
+  write_credit_key
   node - "$PASEO_HOME/config.json" <<'JS'
 const fs = require("fs");
 const file = process.argv[2];
@@ -110,6 +121,13 @@ if (process.env.PASEO_SETUP_LOCAL_URL && localModels.length > 0) {
   delete providers.local;
 }
 
+// Claude Code on a Console API key, which spends the monthly API credit.
+if (process.env.PASEO_SETUP_ANTHROPIC_API_KEY) {
+  providers.credit = { extends: "claude", label: "Claude credit", command: ["claude-credit"] };
+} else {
+  delete providers.credit;
+}
+
 // The terminal profiles in the UI: one for each kept CLI, in the order of
 // PASEO_SETUP_PROVIDERS. The prompt forms are from each CLI's --help.
 const P = "{{{prompt}}}";
@@ -127,7 +145,8 @@ if (keep.size > 0) config.daemon.terminalProfiles = [...keep]
 
 // The Agents settings. The image owns these values, so a change in the UI
 // lasts only until the next start.
-const enabled = (id) => (id === "local" ? Boolean(providers.local) : providers[id]?.enabled !== false);
+const added = ["local", "credit"];
+const enabled = (id) => (added.includes(id) ? Boolean(providers[id]) : providers[id]?.enabled !== false);
 config.daemon.agentProfiles = JSON.parse(fs.readFileSync("/etc/paseo/agent-profiles.json", "utf8"))
   .filter((p) => enabled(p.provider));
 config.daemon.appendSystemPrompt = fs.readFileSync("/etc/paseo/system-prompt.md", "utf8").trim();
@@ -150,6 +169,8 @@ config.plugins.workflow = {
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
 JS
   log "providers set to: ${PASEO_SETUP_PROVIDERS}"
+  # Agents get the key only through the claude-credit wrapper.
+  unset PASEO_SETUP_ANTHROPIC_API_KEY
 
   [[ ",${PASEO_SETUP_PROVIDERS// /}," == *",antigravity,"* ]] && install_antigravity
   return 0

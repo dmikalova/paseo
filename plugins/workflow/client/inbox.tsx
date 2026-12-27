@@ -139,13 +139,23 @@ function usageText(usage: UsageSummary): string {
   return `${paid} | ${local}`;
 }
 
+function queuedText(queued: NonNullable<TaskView["queued"]>): string {
+  if (!queued.until) return `queued · ${queued.lane} #${queued.position}`;
+  const until = new Date(queued.until).toLocaleString([], {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `paused until ${until}`;
+}
+
 function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
   return (
     <View style={styles.row}>
       {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
       <Chip text={task.phase} styles={styles} />
       {task.queued ? (
-        <Chip text={`queued · ${task.queued.lane} #${task.queued.position}`} styles={styles} />
+        <Chip text={queuedText(task.queued)} styles={styles} />
       ) : task.activeProfile ? (
         <Chip text={task.activeProfile} styles={styles} />
       ) : null}

@@ -259,6 +259,10 @@ function slug(task: Task): string {
   return (task.branch ?? task.id).replace(/^[a-z]+\//, "").replace(/[^a-z0-9-]+/g, "-");
 }
 
+export function limitPrompt(): string {
+  return `A usage limit stopped your last turn, and it has reset. Check the state of the files and git, then continue the same stage where you left off. End with the workflow block as before.`;
+}
+
 export function resumePrompt(): string {
   return `The workflow restarted while you worked, and your last turn stopped. Check the state of the files and git, then continue the same stage where you left off. End with the workflow block as before.`;
 }

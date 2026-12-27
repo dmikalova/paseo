@@ -10,7 +10,7 @@ import type {
   UsageSummary,
   WaitKind,
 } from "../shared/contracts.ts";
-import { position } from "./lanes.ts";
+import { pausedUntil, position } from "./lanes.ts";
 import { inboxMarkdown } from "./markdown.ts";
 import type { ChildSpec } from "./result.ts";
 
@@ -40,6 +40,9 @@ export interface QueuedTurn {
   agentId: string | null;
   prompt: string;
   profile: string;
+  provider: string;
+  // Set at a usage limit: no turn of this provider starts before this time.
+  notBefore?: string;
   cwd: string | null;
   workspaceId: string | null;
   background: boolean;
@@ -394,7 +397,12 @@ export function toView(task: Task, all: Task[]): TaskView {
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,
     queued:
       turn && !task.runningTurn
-        ? { lane: turn.lane, position: position(all, task), stage: turn.stage }
+        ? {
+            lane: turn.lane,
+            position: position(all, task),
+            stage: turn.stage,
+            until: pausedUntil(all, turn.provider, new Date()),
+          }
         : null,
     workspaceId: task.workspaceId,
     usage: usageSummary([task]),

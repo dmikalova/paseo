@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "customManagers:dockerfileVersions"],
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "The image and the plugin SDK must have one version.",
+      "matchPackageNames": ["ghcr.io/getpaseo/paseo", "@getpaseo/plugin"],
+      "groupName": "paseo"
+    },
+    {
+      "description": "The release tags have a v, the Dockerfile versions do not.",
+      "matchDatasources": ["github-releases"],
+      "extractVersion": "^v(?<version>.+)$"
+    }
+  ]
+}

@@ -122,7 +122,7 @@ test("5 starts run one paid intake and queue 4, which start in order", async () 
   const all = store.all();
   assert.deepEqual(
     started.slice(1).map((s) => toView(store.get(s.taskId)!, all).queued),
-    [1, 2, 3, 4].map((position) => ({ lane: "paid", position, stage: "intake" })),
+    [1, 2, 3, 4].map((position) => ({ lane: "paid", position, stage: "intake", until: null })),
   );
 
   for (let n = 1; n < 5; n += 1) {
@@ -312,4 +312,33 @@ test("the intake card is the agent's reply without its workflow block", async ()
   assert.equal(task.wait?.reply, true);
   assert.equal(task.summary, text);
   assert.deepEqual(task.acceptance, []);
+});
+
+test("a usage limit pauses the paid lane and resumes the same agent", async () => {
+  const { store, engine, daemon } = setup();
+  const first = await engine.start("first");
+  const second = await engine.start("second");
+  await settle();
+
+  daemon.agents[0].busy = false;
+  engine.onTurnEnded("agent-1", {
+    kind: "failed",
+    error: { message: "You've hit your session limit · resets 5pm (UTC)" },
+  });
+  await settle();
+
+  const paused = store.get(first.taskId)!;
+  assert.equal(paused.wait, null);
+  assert.equal(paused.queuedTurn?.agentId, "agent-1");
+  assert.ok(new Date(paused.queuedTurn!.notBefore!) > new Date());
+  assert.equal(daemon.agents.length, 1);
+  assert.equal(store.get(second.taskId)!.agents.intake, undefined);
+
+  store.update(paused, {
+    queuedTurn: { ...paused.queuedTurn!, notBefore: new Date(0).toISOString() },
+  });
+  await engine.reconcile();
+  await settle();
+  assert.equal(daemon.agents[0].sent.length, 1);
+  assert.equal(daemon.agents.length, 1);
 });

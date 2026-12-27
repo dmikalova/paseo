@@ -150,20 +150,20 @@ export const workflowSettings = defineSettings({
     githubOwner: z.string().default("dmikalova"),
     profiles: z
       .object({
-        intake: z.string().default("sonnet-medium"),
+        intake: z.string().default("credit-sonnet-medium"),
         plan: z.string().default("opus-medium"),
         build: z.string().default("flint-local"),
-        review: z.string().default("sonnet-medium"),
+        review: z.string().default("credit-sonnet-medium"),
         research: z.string().default("opus-medium"),
-        conflicts: z.string().default("sonnet-medium"),
+        conflicts: z.string().default("credit-sonnet-medium"),
       })
       .default({
-        intake: "sonnet-medium",
+        intake: "credit-sonnet-medium",
         plan: "opus-medium",
         build: "flint-local",
-        review: "sonnet-medium",
+        review: "credit-sonnet-medium",
         research: "opus-medium",
-        conflicts: "sonnet-medium",
+        conflicts: "credit-sonnet-medium",
       }),
   }),
 });
@@ -205,7 +205,15 @@ const taskView = z.object({
   activeAgentId: z.string().nullable(),
   activeProfile: z.string().nullable(),
   // The turn waits for a slot in its lane. position counts from 1.
-  queued: z.object({ lane: z.enum(lanes), position: z.number(), stage: z.string() }).nullable(),
+  queued: z
+    .object({
+      lane: z.enum(lanes),
+      position: z.number(),
+      stage: z.string(),
+      // Set while a usage limit holds the turn.
+      until: z.string().nullable(),
+    })
+    .nullable(),
   workspaceId: z.string().nullable(),
   usage: usageSummary,
   checkAttempts: z.number(),

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run Claude Code on the Console API key, so the work spends the monthly API
+# credit and not the plan limits.
+set -euo pipefail
+
+key_file="/tmp/paseo-secrets/anthropic-key"
+[[ -r "$key_file" ]] || {
+  echo "claude-credit: no key, set PASEO_SETUP_ANTHROPIC_API_KEY for the container" >&2
+  exit 1
+}
+ANTHROPIC_API_KEY="$(<"$key_file")"
+export ANTHROPIC_API_KEY
+unset CLAUDE_CODE_OAUTH_TOKEN
+exec claude "$@"

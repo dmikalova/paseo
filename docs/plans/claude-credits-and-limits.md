@@ -1,6 +1,11 @@
 # Claude API credit and usage limits
 
-Status: proposal. No part of this plan is in the code.
+Status: built. Part 2 option B and Part 1 option A are in the code. The key is not set.
+
+To turn the credit on, put the key in `DM_ANTHROPIC_API_KEY` in `secrets/paseo.sops.json`.
+
+Known gap: an empty credit balance does not fall back to the plan. The task goes to **Needs
+you**. Then set the three stages to `sonnet-medium` in the workflow settings.
 
 ## Goals
 

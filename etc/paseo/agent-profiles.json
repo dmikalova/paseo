@@ -36,6 +36,15 @@
     "notes": "The default for the intake, review and conflicts stages, and the first paid step when a local build fails its check."
   },
   {
+    "id": "credit-sonnet-medium",
+    "name": "Sonnet medium on API credit",
+    "icon": "claude",
+    "provider": "credit",
+    "model": "claude-sonnet-5-5",
+    "thinkingOptionId": "medium",
+    "notes": "The default for the intake, review and conflicts stages when the instance has an API key. It spends the monthly API credit."
+  },
+  {
     "id": "flint-local",
     "name": "Flint local",
     "provider": "local",

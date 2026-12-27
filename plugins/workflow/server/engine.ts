@@ -31,6 +31,7 @@ import {
   type Parsed,
 } from "./result.ts";
 import { laneOf, pick } from "./lanes.ts";
+import { limitResume } from "./limits.ts";
 import { afterFailedCheck, afterGreenCheck } from "./slices.ts";
 import {
   activeStage,
@@ -42,6 +43,9 @@ import {
   type Task,
   type Wait,
 } from "./store.ts";
+
+// The prefix of the profiles that spend the monthly API credit.
+const CREDIT = "credit-";
 
 type Outcome =
   | { kind: "completed" }
@@ -144,11 +148,65 @@ export class Engine {
   }
 
   onTurnEnded(agentId: string, outcome: Outcome): void {
-    // The slot frees first, so the task's next turn queues behind the ones that wait.
-    this.release(agentId);
     const hit = this.store.byAgent(agentId);
-    if (!hit) return;
-    void this.exclusive(hit.task.id, () => this.handleTurn(hit.task, hit.stage, agentId, outcome));
+    if (!hit) return this.release(agentId);
+    const { task, stage } = hit;
+    void this.exclusive(task.id, async () => {
+      // The pause goes in before the slot frees, so no other turn starts into the limit.
+      const until = await this.limitHit(task, stage, agentId, outcome);
+      if (until) return this.pause(task, stage, agentId, until);
+      // The slot frees first, so the task's next turn queues behind the ones that wait.
+      this.release(agentId);
+      await this.handleTurn(task, stage, agentId, outcome);
+    });
+  }
+
+  private async limitHit(
+    task: Task,
+    stage: Stage,
+    agentId: string,
+    outcome: Outcome,
+  ): Promise<Date | null> {
+    if (outcome.kind === "canceled") return null;
+    if (task.phase === "done" || task.phase === "closed" || task.phase === "check") return null;
+    if (activeStage(task) !== stage || task.agents[stage] !== agentId) return null;
+    if ((await this.providerFor(task.profiles[stage] ?? "")) === "local") return null;
+    const now = new Date();
+    if (outcome.kind === "failed") {
+      const until = limitResume(outcome.error.message, now);
+      if (until) return until;
+    }
+    const text = await this.lastText(agentId);
+    return lastBlock(text) === undefined ? limitResume(text, now) : null;
+  }
+
+  private async pause(task: Task, stage: Stage, agentId: string, until: Date): Promise<void> {
+    await this.recordUsage(task, agentId);
+    const profile = task.profiles[stage]!;
+    const provider = await this.providerFor(profile);
+    this.store.update(
+      task,
+      {
+        wait: null,
+        runningTurn: null,
+        queuedTurn: {
+          lane: laneOf(provider),
+          stage,
+          kind: "send",
+          agentId,
+          prompt: prompts.limitPrompt(),
+          profile,
+          provider,
+          notBefore: until.toISOString(),
+          cwd: null,
+          workspaceId: null,
+          background: false,
+          queuedAt: new Date().toISOString(),
+        },
+      },
+      `Usage limit: paused until ${until.toISOString()}`,
+    );
+    this.kick();
   }
 
   onPermission(agentId: string, summary: string): void {
@@ -245,7 +303,7 @@ export class Engine {
         if (handle.activeTurn || handle.pendingPermissions?.length) {
           // A row from before the lanes has no slot for its running turn.
           if (!task.runningTurn) {
-            const lane = await this.laneFor(task.profiles[stage] ?? "");
+            const lane = laneOf(await this.providerFor(task.profiles[stage] ?? ""));
             const startedAt = new Date().toISOString();
             this.store.update(task, { runningTurn: { lane, agentId, startedAt } });
           }
@@ -268,7 +326,8 @@ export class Engine {
 
   // A lost turn_ended hook would hold a slot for ever.
   async reconcile(): Promise<void> {
-    if (await this.freeIdleSlots()) this.kick();
+    await this.freeIdleSlots();
+    this.kick();
   }
 
   // Frees the slot of each agent that has no active turn. Says if one freed.
@@ -654,7 +713,11 @@ export class Engine {
     const attempt = task.checkAttempts + 1;
     this.store.update(task, { checkAttempts: attempt });
     const profile = task.profiles.build ?? settings.profiles.build;
-    const next = afterFailedCheck(attempt, settings.maxAttempts, await this.laneFor(profile));
+    const next = afterFailedCheck(
+      attempt,
+      settings.maxAttempts,
+      laneOf(await this.providerFor(profile)),
+    );
     if (next === "escalate") {
       await this.escalateBuild(
         task,
@@ -1148,7 +1211,7 @@ export class Engine {
       kind: "create",
       agentId: null,
       prompt: options.prompt,
-      profile: options.profile ?? settings.profiles[stage],
+      profile: await this.available(options.profile ?? settings.profiles[stage]),
       cwd: options.cwd ?? null,
       workspaceId: options.workspaceId ?? null,
       background: options.background ?? false,
@@ -1172,13 +1235,17 @@ export class Engine {
   }
 
   // Every agent turn of the workflow comes through here, so the lane limits hold.
-  private async launch(task: Task, turn: Omit<QueuedTurn, "lane" | "queuedAt">): Promise<void> {
+  private async launch(
+    task: Task,
+    turn: Omit<QueuedTurn, "lane" | "provider" | "queuedAt">,
+  ): Promise<void> {
     const settings = await this.settings();
-    const lane = await this.laneFor(turn.profile);
+    const provider = await this.providerFor(turn.profile);
+    const lane = laneOf(provider);
     // Turns that queue in the same millisecond keep their order.
     this.lastQueued = Math.max(Date.now(), this.lastQueued + 1);
     this.store.update(task, {
-      queuedTurn: { ...turn, lane, queuedAt: new Date(this.lastQueued).toISOString() },
+      queuedTurn: { ...turn, lane, provider, queuedAt: new Date(this.lastQueued).toISOString() },
     });
     if (!pick(this.store.all(), settings.lanes).includes(task))
       this.store.update(task, {}, `Queued for the ${lane} lane (${turn.stage})`);
@@ -1227,11 +1294,22 @@ export class Engine {
   }
 
   // A profile that is gone counts as paid, so it never runs past the paid limit.
-  private async laneFor(profileId: string): Promise<Lane> {
+  private async providerFor(profileId: string): Promise<string> {
     try {
-      return laneOf((await this.profile(profileId)).provider);
+      return (await this.profile(profileId)).provider;
     } catch {
-      return "paid";
+      return "claude";
+    }
+  }
+
+  // A credit profile exists only with an API key. Without one, use the plan.
+  private async available(profileId: string): Promise<string> {
+    if (!profileId.startsWith(CREDIT)) return profileId;
+    try {
+      await this.profile(profileId);
+      return profileId;
+    } catch {
+      return profileId.slice(CREDIT.length);
     }
   }
 
@@ -1287,7 +1365,7 @@ export class Engine {
 
   private async stronger(task: Task, stage: Stage): Promise<string> {
     const current = task.profiles[stage] ?? (await this.settings()).profiles[stage];
-    const index = escalation.indexOf(current);
+    const index = escalation.indexOf(current.replace(CREDIT, ""));
     return escalation[Math.min(index + 1, escalation.length - 1)] ?? "opus-high";
   }
 
