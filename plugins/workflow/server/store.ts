@@ -1,7 +1,15 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import type { Lane, Phase, Stage, Tier, TaskView, UsageSummary, WaitKind } from "../shared/contracts.ts";
+import type {
+  Lane,
+  Phase,
+  Stage,
+  Tier,
+  TaskView,
+  UsageSummary,
+  WaitKind,
+} from "../shared/contracts.ts";
 import { position } from "./lanes.ts";
 import { inboxMarkdown } from "./markdown.ts";
 import type { ChildSpec } from "./result.ts";
