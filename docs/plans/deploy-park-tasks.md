@@ -91,7 +91,10 @@ record survives the restart and the image change. It holds no secrets.
 The last sentence makes a workflow stage agent end with its `workflow` block again. So one prompt
 serves the workflow agents and the agents that you started by hand.
 
-When each agent is done, the record moves to `~/.paseo/park.last.json`, for debugging.
+When the resume is over, the record moves to `~/.paseo/park.last.json`, for debugging. The move is
+the cleanup of a resume that finished: it happens when no agent is pending and none failed. A failed
+agent stays in the record with its error, so the task shows the Inbox error wait and can answer
+**Try again**.
 
 ### The sequence
 
@@ -112,7 +115,7 @@ container start: paseo-setup background job
   ├─ paseo-park resume                                   ← resume
   │     record state=resuming
   │     each pending agent: skip if it runs already, else paseo send (3 tries)
-  │     move record to park.last.json when no agent is pending
+  │     move record to park.last.json when no agent is pending and none failed
   └─ repo sync (as today)
 ```
 
@@ -127,9 +130,14 @@ agent. The loop sees the new agent, writes it to the record and interrupts it.
 - A `canceled` turn of an agent in the park record is not a stop by you. The plugin logs "Parked for
   a deploy" and sets no wait.
 - `recover()` skips each agent that the park record lists as `pending`, because `paseo-park resume`
-  owns it. This stops a double resume when the Inbox opens during the resume.
+  owns it. This stops a double resume when the Inbox opens during the resume. The skip holds only
+  while the record state is `resuming`; a record that is still `parked` past the staleness timeout on
+  `parkedAt` makes the plugin resume the pending agents itself, so no workflow task is stuck with no
+  wait.
 - `recover()` puts a task whose agent is `failed` in the record in an `error` wait: "The resume after
-  the deploy failed: <error>". You see it in the Inbox and can choose **Try again**.
+  the deploy failed: <error>". You see it in the Inbox and can choose **Try again**. **Try again**
+  re-sends the resume prompt to that failed agent, and `recover()` leaves an agent that is `failed`
+  and waiting for **Try again** alone, so it does not re-raise the error.
 - The plugin also attaches on `agent.turn_started`. The first resumed turn then wakes `recover()`,
   which reruns a cut-off check or ship. Today that waits until a turn ends or the Inbox opens.
 
@@ -143,7 +151,7 @@ agent. The loop sees the new agent, writes it to the record and interrupts it.
 | The restart fails, the old container still runs | `quadlets.sh` runs `paseo-park resume` in the old container, so the parked agents continue there. |
 | The new container does not start | systemd restarts it (`Restart=always`). The record waits in the home. Roll back: revert the `Image=` bump in den and bump the `quadlets` version. The previous image resumes the agents at start-up, if it has this feature. |
 | The record has an unknown `version` | `paseo-park` and the plugin leave the record alone and log an error. A rollback to an image with an older format does not break the record. |
-| Resume of one agent fails | Three tries, with 2, 4 and 8 seconds between them. Then the agent is `failed` with the error, and the record stays. A workflow task shows the error in the Inbox. For an agent that you started, the error is in `podman logs <instance>` and in the record. |
+| Resume of one agent fails | Three tries, with 2, 4 and 8 seconds between them. Then the agent is `failed` with the error, and the record stays, because a failed agent is not pending. A workflow task shows the error in the Inbox and waits there for **Try again**. For an agent that you started, the error is in `podman logs <instance>` and in the record. |
 | An agent runs already at resume | You or the plugin started it. Resume marks it `skipped` and does not send. |
 | A second park before the resume ends | Park adds to the record. Agents that are still `pending` stay in it. |
 | A stale record, the restart never came | Any later start of the container resumes it. Run `podman exec <instance> paseo-park resume` to resume at once. |
