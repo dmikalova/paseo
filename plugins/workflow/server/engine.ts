@@ -507,51 +507,70 @@ export class Engine {
       if (workstream) ordered.push(workstream);
     };
     for (const w of news) visit(w.key);
-    for (const w of ordered) {
-      const child = this.store.create({
-        id: randomUUID(),
-        request: w.items.join("\n"),
-        title: w.title,
+    const context = await this.splitContext();
+    const started = new Set<string>();
+    try {
+      for (const w of ordered) {
+        if (started.has(w.branch)) continue;
+        if (this.store.all().some((t) => t.batchId === task.id && t.branch === w.branch)) continue;
+        const child = this.store.create({
+          id: randomUUID(),
+          request: w.items.join("\n"),
+          title: w.title,
+        });
+        this.store.update(
+          child,
+          {
+            batchId: task.id,
+            tier: w.tier,
+            repo: w.repo,
+            branch: w.branch,
+            summary: w.summary,
+            acceptance: w.acceptance,
+            skills: w.skills,
+            phase:
+              w.tier === "fix" || w.tier === "debug"
+                ? "build"
+                : w.tier === "research"
+                  ? "research"
+                  : "plan",
+          },
+          `Split: ${w.key}`,
+        );
+        await this.syncRoadmapRow(child);
+        await this.exclusive(child.id, async () => this.startWork(child, null));
+        started.add(w.branch);
+      }
+      for (const w of split.workstreams) {
+        if (w.kind !== "attach") continue;
+        const target = this.store.all().find((t) => t.id.startsWith(w.task));
+        // A target that finished since the split was validated cannot take
+        // items, so the split sends its new workstreams instead.
+        if (!target || !steerPhases.includes(target.phase)) continue;
+        this.store.update(
+          target,
+          {
+            steering: [
+              ...target.steering,
+              { at: new Date().toISOString(), mode: w.mode, text: w.items.join("\n") },
+            ],
+          },
+          `Split: added ${w.items.length} items`,
+        );
+      }
+      await this.end(task, "done", `Split into ${split.workstreams.length} workstreams`);
+      return `Started ${ordered.length} workstream${ordered.length === 1 ? "" : "s"}`;
+    } catch (error) {
+      // The split card stays on the task so the user can start the workstreams
+      // again after a failure, without creating the same children twice.
+      await this.wait(task, {
+        kind: "split",
+        message: `Split into ${split.workstreams.length} workstreams`,
+        detail: splitDetail(split, context),
+        agentId: task.agents.intake ?? null,
       });
-      this.store.update(
-        child,
-        {
-          batchId: task.id,
-          tier: w.tier,
-          repo: w.repo,
-          branch: w.branch,
-          summary: w.summary,
-          acceptance: w.acceptance,
-          skills: w.skills,
-          phase:
-            w.tier === "fix" || w.tier === "debug"
-              ? "build"
-              : w.tier === "research"
-                ? "research"
-                : "plan",
-        },
-        `Split: ${w.key}`,
-      );
-      await this.syncRoadmapRow(child);
-      await this.exclusive(child.id, async () => this.startWork(child, null));
+      return `The split could not start: ${error instanceof Error ? error.message : String(error)}`;
     }
-    for (const w of split.workstreams) {
-      if (w.kind !== "attach") continue;
-      const target = this.store.all().find((t) => t.id.startsWith(w.task));
-      if (!target) continue;
-      this.store.update(
-        target,
-        {
-          steering: [
-            ...target.steering,
-            { at: new Date().toISOString(), mode: w.mode, text: w.items.join("\n") },
-          ],
-        },
-        `Split: added ${w.items.length} items`,
-      );
-    }
-    await this.end(task, "done", `Split into ${split.workstreams.length} workstreams`);
-    return `Started ${ordered.length} workstream${ordered.length === 1 ? "" : "s"}`;
   }
 
   // Starts a new intake agent for a split that the user wants to try again.
@@ -587,7 +606,6 @@ export class Engine {
   private async startWork(task: Task, note: string | null): Promise<void> {
     const settings = await this.settings();
     const repo = this.repoPath(task, settings);
-    const delivery = deliveryPoint(task);
     if (task.tier === "research") {
       this.store.update(task, { phase: "research" }, "Research started");
       await this.notion(task, { Status: "Active" });
@@ -596,7 +614,7 @@ export class Engine {
         prompt: prompts.researchPrompt(task, note),
         background: true,
       });
-      if (delivery) await this.deliver(task, delivery);
+      if (task.steering.length) await this.deliver(task, { agent: "research", when: "start" });
       return;
     }
 
@@ -629,7 +647,7 @@ export class Engine {
         workspaceId: workspace.id,
         prompt: prompts.planPrompt(task, note),
       });
-      if (delivery) await this.deliver(task, delivery);
+      if (task.steering.length) await this.deliver(task, { agent: "plan", when: "start" });
       return;
     }
     await this.startBuild(task, note);
@@ -646,7 +664,7 @@ export class Engine {
       prompt: prompts.buildPrompt(task, note),
       profile,
     });
-    await this.deliver(task, deliveryPoint(task));
+    if (task.steering.length) await this.deliver(task, { agent: "build", when: "start" });
   }
 
   private async sendToBuild(task: Task, text: string): Promise<void> {
