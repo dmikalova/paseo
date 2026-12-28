@@ -28,6 +28,7 @@ export const waitKinds = [
   "pr",
   "research",
   "error",
+  "split",
 ] as const;
 export type WaitKind = (typeof waitKinds)[number];
 
@@ -84,6 +85,12 @@ export const cardActions: Record<WaitKind, ActionLabel[]> = {
   error: [
     { action: "approve", label: "Retry" },
     { action: "deny", label: "Close" },
+  ],
+  split: [
+    { action: "approve", label: "Start all" },
+    { action: "note", label: "Split again with note", needsNote: true },
+    { action: "deny", label: "Close" },
+    { action: "escalate", label: "Split again, stronger" },
   ],
 };
 
@@ -152,6 +159,8 @@ const taskView = z.object({
   branch: z.string().nullable(),
   phase: z.enum(phases),
   skills: z.array(z.string()),
+  batchId: z.string().nullable(),
+  steeringCount: z.number().optional(),
   wait: z
     .object({
       kind: z.enum(waitKinds),

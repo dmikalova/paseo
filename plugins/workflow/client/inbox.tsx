@@ -113,6 +113,8 @@ function Meta({ task, styles }: { task: TaskView; styles: Styles }) {
       {task.tier ? <Chip text={task.tier} styles={styles} /> : null}
       {task.repo ? <Chip text={task.repo} styles={styles} /> : null}
       <Chip text={task.phase} styles={styles} />
+      {task.batchId ? <Chip text={`batch ${task.batchId.slice(0, 6)}`} styles={styles} /> : null}
+      {task.steeringCount ? <Text style={styles.muted}>{task.steeringCount} added items wait</Text> : null}
       {task.activeProfile ? <Chip text={task.activeProfile} styles={styles} /> : null}
       <Text style={styles.muted}>about ${task.costUsd.toFixed(2)}</Text>
       {task.lastCheck ? (

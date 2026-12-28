@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import type { Phase, Stage, Tier, TaskView, WaitKind } from "../shared/contracts.ts";
+import type { SplitResult } from "./result.ts";
 
 export interface Wait {
   kind: WaitKind;
@@ -47,6 +48,13 @@ export interface Task {
   researchSummary: string | null;
   notionPageId: string | null;
   notionUrl: string | null;
+  // The split proposal while the split card waits, and the batch it made.
+  batchId: string | null;
+  split: SplitResult | null;
+  // Queued steering items for an open task, with the delivery point.
+  steering: { at: string; mode: "add" | "steer"; text: string }[];
+  // Ids of the tasks that must merge first (Phase 4 of the plan).
+  after: string[];
   // Cost per agent. The last reported value finds a cumulative report.
   cost: Record<string, { total: number; last: number }>;
   log: { at: string; text: string }[];
@@ -68,7 +76,15 @@ export class Store {
     try {
       const rows = JSON.parse(readFileSync(file, "utf8")) as Task[];
       // Rows from older versions lack the newer fields.
-      for (const row of rows) this.tasks.set(row.id, { ...row, skills: row.skills ?? [] });
+      for (const row of rows)
+        this.tasks.set(row.id, {
+          ...row,
+          skills: row.skills ?? [],
+          batchId: row.batchId ?? null,
+          split: row.split ?? null,
+          steering: row.steering ?? [],
+          after: row.after ?? [],
+        });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -120,6 +136,10 @@ export class Store {
       researchSummary: null,
       notionPageId: null,
       notionUrl: null,
+      batchId: null,
+      split: null,
+      steering: [],
+      after: [],
       cost: {},
       log: [],
     };
@@ -188,6 +208,8 @@ export function toView(task: Task): TaskView {
     branch: task.branch,
     phase: task.phase,
     skills: task.skills,
+    batchId: task.batchId,
+    steeringCount: task.steering.length,
     wait: task.wait,
     activeAgentId: stage ? (task.agents[stage] ?? null) : null,
     activeProfile: stage ? (task.profiles[stage] ?? null) : null,

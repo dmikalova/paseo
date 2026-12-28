@@ -123,6 +123,12 @@ The **Inbox** row in the sidebar shows the number of tasks that wait for you, an
 
 The cost is the `total_cost_usd` that Claude reports. With the subscription token, it is the API price of the work, not a charge.
 
+### Task lists and workstreams
+
+You can paste a task list into the Inbox. The intake agent sorts the list into workstreams that make sense, shows one **split** card with each workstream and the list items it covers, and you approve with **Start all**. Each new workstream becomes its own task with its own worktree, branch and PR; the tasks of one split share a `batch` chip in the Inbox. **Start all** ends the intake task as done with "Split into N workstreams". **Split again with note**, **Split again, stronger** and **Close** edit or stop that split.
+
+An item that a split sends to an open task is queued with a mode, `add` or `steer`. The plugin rewrites `TASK.md` in the task's worktree and delivers the queue at the next delivery point of that task: when a task that waits at the tier starts, when a plan, research or build turn ends, or with the next message to the build agent. The card shows the queued count until delivery.
+
 ### Agents
 
 - Each stage uses a profile from [`etc/paseo/agent-profiles.json`](etc/paseo/agent-profiles.json). The defaults: intake `sonnet-medium`, plan `opus-medium`, build `opus-medium`, review `opus-medium`, research `opus-medium`. Change them in **Settings → Plugins → Workflow**.

@@ -1,4 +1,5 @@
 import { focusSkills, type FocusSkill } from "../shared/contracts.ts";
+import type { SplitTaskRef } from "./split.ts";
 import type { Task } from "./store.ts";
 
 const BLOCK_RULE = `End your last message with one fenced code block with the language "workflow" that holds one JSON object. The workflow reads only that block. If you need an answer from the user first, ask the question and do not add the block.`;
@@ -19,10 +20,18 @@ function noteLine(note: string | null): string {
   return note ? `\nNote from the user: ${note}\n` : "";
 }
 
-export function intakePrompt(request: string, repos: string[], roadmapText: string | null): string {
+export function intakePrompt(
+  request: string,
+  repos: string[],
+  roadmapText: string | null,
+  openTasks: SplitTaskRef[] = [],
+): string {
   const skills = (Object.entries(focusSkills) as [FocusSkill, string][])
     .map(([name, cue]) => `- ${name}: ${cue}`)
     .join("\n");
+  const openTasksText = openTasks.length
+    ? `Open tasks in this workflow that are still in progress:\n${openTasks.map((t) => `- ${t.id.slice(0, 6)} · ${t.tier ?? "?"} · ${t.repo ?? "?"} · ${t.phase} · ${t.title}`).join("\n")}\n`
+    : "";
   return `You are the intake stage of the workflow. You only sort the task. You do not plan it or build it.
 
 Rules:
@@ -41,7 +50,7 @@ Tiers:
 
 Repos (folders in /workspace):
 ${repos.map((r) => `- ${r}`).join("\n")}
-
+${openTasksText}
 Task:
 ${request}
 ${roadmapText ? `\nRoadmap row:\n${roadmapText}\n` : ""}
@@ -62,6 +71,25 @@ If the user later changes the tier or the repo, send a new block.`;
 }
 
 export function taskFile(task: Task): string {
+  const steering = task.steering ?? [];
+  const added = steering
+    .filter((item) => item.mode === "add")
+    .flatMap((item) => item.text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => `- ${line}`));
+  const steeringLines = steering
+    .filter((item) => item.mode === "steer")
+    .map((item) => `- ${item.text}`);
+  const queued = steering.length
+    ? `
+
+## Added
+
+${added.join("\n") || "- None."}
+
+## Steering
+
+${steeringLines.join("\n") || "- None."}
+`
+    : "";
   return `# ${task.title}
 
 Tier: ${task.tier}
@@ -77,7 +105,7 @@ ${task.summary ?? ""}
 ## Acceptance
 
 ${task.acceptance.map((a) => `- ${a}`).join("\n") || "- See the summary."}
-`;
+${queued}`;
 }
 
 export function planPrompt(task: Task, note: string | null): string {

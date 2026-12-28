@@ -18,15 +18,19 @@ import { pageIdFromUrl, Roadmap, type RowValues } from "./notion.ts";
 import * as prompts from "./prompts.ts";
 import {
   buildResult,
-  intakeResult,
+  intakeBlock,
   lastBlock,
   latestAssistantText,
   parseBlock,
   planResult,
   researchResult,
   reviewResult,
+  type AttachItem,
+  type NewWorkstream,
   type Parsed,
+  type SplitResult,
 } from "./result.ts";
+import { deliveryPoint, steerPhases, splitDetail, validateSplit, type DeliveryPoint, type SplitContext } from "./split.ts";
 import { activeStage, addCost, Store, totalCost, type Task, type Wait } from "./store.ts";
 
 type Outcome =
@@ -113,9 +117,10 @@ export class Engine {
     this.store.update(task, { notionPageId, notionUrl: notionUrl ?? null }, "Intake started");
 
     const repos = listRepos(settings.workspaceRoot);
+    const context = await this.splitContext();
     const agentId = await this.createAgent(task, "intake", {
       cwd: settings.workspaceRoot,
-      prompt: prompts.intakePrompt(request, repos, roadmapText),
+      prompt: prompts.intakePrompt(request, repos, roadmapText, context.tasks),
       background: true,
     });
     return { taskId: task.id, agentId };
@@ -263,39 +268,61 @@ export class Engine {
   }
 
   private async afterIntake(task: Task, agentId: string, text: string): Promise<void> {
-    const parsed = await this.expect(task, agentId, text, intakeResult);
+    const parsed = await this.expect(task, agentId, text, intakeBlock);
     if (!parsed) return;
+    const block = parsed;
+    if (block.status === "split") {
+      const context = await this.splitContext();
+      const validation = validateSplit(block, context);
+      if (!validation.ok) {
+        await this.sendInvalid(task, agentId, validation.error);
+        return;
+      }
+      this.blockErrors.delete(agentId);
+      this.store.update(
+        task,
+        { split: block, batchId: task.id },
+        `Split into ${block.workstreams.length} workstreams`,
+      );
+      this.wait(task, {
+        kind: "split",
+        message: `Split into ${block.workstreams.length} workstreams`,
+        detail: splitDetail(block, context),
+        agentId,
+      });
+      return;
+    }
     const settings = await this.settings();
-    if (!existsSync(join(settings.workspaceRoot, parsed.repo))) {
+    if (!existsSync(join(settings.workspaceRoot, block.repo))) {
       await this.api()
         .agents.ref(agentId)
         .send(
-          `There is no repo "${parsed.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`,
+          `There is no repo "${block.repo}" in ${settings.workspaceRoot}. Pick one from the list and send the block again.`,
         );
       return;
     }
     this.store.update(
       task,
       {
-        repo: parsed.repo,
-        tier: parsed.tier,
-        title: parsed.title,
-        branch: parsed.branch,
-        summary: parsed.summary,
-        acceptance: parsed.acceptance,
-        skills: parsed.skills.filter((s): s is FocusSkill => s in focusSkills),
+        repo: block.repo,
+        tier: block.tier,
+        title: block.title,
+        branch: block.branch,
+        summary: block.summary,
+        acceptance: block.acceptance,
+        skills: block.skills.filter((s): s is FocusSkill => s in focusSkills),
       },
-      `Intake: ${parsed.tier} in ${parsed.repo}`,
+      `Intake: ${block.tier} in ${block.repo}`,
     );
     await this.syncRoadmapRow(task);
     // Fix tasks need no approval at intake. They first reach you at the PR.
-    if (parsed.tier === "fix") return this.startWork(task, null);
+    if (block.tier === "fix") return this.startWork(task, null);
     this.wait(task, {
       kind: "tier",
-      message: `${capitalize(parsed.tier)} in ${parsed.repo}: ${parsed.title}`,
+      message: `${capitalize(block.tier)} in ${block.repo}: ${block.title}`,
       detail: [
-        parsed.summary,
-        parsed.acceptance.map((a) => `- ${a}`).join("\n"),
+        block.summary,
+        block.acceptance.map((a) => `- ${a}`).join("\n"),
         task.skills.length ? `Skills: ${task.skills.join(", ")}` : "",
       ]
         .filter(Boolean)
@@ -304,10 +331,25 @@ export class Engine {
     });
   }
 
+  // Sends a split that failed validation back to the intake agent, with the
+  // same retry rule as a block that does not parse.
+  private async sendInvalid(task: Task, agentId: string, error: string): Promise<void> {
+    const errors = (this.blockErrors.get(agentId) ?? 0) + 1;
+    this.blockErrors.set(agentId, errors);
+    if (errors > BLOCK_RETRIES) {
+      this.wait(task, { kind: "error", message: "The split was not valid.", detail: error, agentId });
+      return;
+    }
+    await this.api()
+      .agents.ref(agentId)
+      .send(`The split is not valid: ${error}. Send the block again.`);
+  }
+
   private async afterPlan(task: Task, agentId: string, text: string): Promise<void> {
     const parsed = await this.expect(task, agentId, text, planResult);
     if (!parsed) return;
     this.store.update(task, {}, "Plan done");
+    await this.deliver(task, deliveryPoint(task));
     if (task.tier === "project") {
       this.wait(task, {
         kind: "plan",
@@ -341,6 +383,7 @@ export class Engine {
       },
       `Build done: ${parsed.summary.split("\n")[0]}`,
     );
+    if (task.steering.length) await this.deliver(task, deliveryPoint(task));
     await this.runCheck(task);
   }
 
@@ -350,6 +393,13 @@ export class Engine {
     const settings = await this.settings();
     if (parsed.verdict === "approve") {
       this.store.update(task, {}, "Review approved");
+      // Items that were queued while the review ran go back to the build, in
+      // place of shipping.
+      if (task.steering.length) {
+        await this.deliver(task, deliveryPoint(task));
+        this.store.update(task, { phase: "build" });
+        return;
+      }
       return this.ship(task);
     }
     const attempt = task.reviewAttempts + 1;
@@ -373,6 +423,7 @@ export class Engine {
     const parsed = await this.expect(task, agentId, text, researchResult);
     if (!parsed) return;
     this.store.update(task, { researchSummary: parsed.summary }, "Research done");
+    await this.deliver(task, deliveryPoint(task));
     this.wait(task, {
       kind: "research",
       message: `Findings: ${task.title}`,
@@ -422,11 +473,121 @@ export class Engine {
     return null;
   }
 
+  // The tasks that can still take steering items, with the repos of the
+  // workspace. Used by the split card and the intake prompt.
+  private async splitContext(): Promise<SplitContext> {
+    const settings = await this.settings();
+    const tasks = this.store
+      .all()
+      .filter((t) => steerPhases.includes(t.phase))
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        tier: t.tier,
+        repo: t.repo,
+        phase: t.phase,
+      }));
+    return { repos: listRepos(settings.workspaceRoot), tasks };
+  }
+
+  // Starts every workstream of the split, in the order of the after edges, and
+  // closes the task that proposed the split.
+  private async startAll(task: Task, note: string | null): Promise<string> {
+    const split = task.split;
+    if (!split) return "The task has no split";
+    const news = split.workstreams.filter((w): w is NewWorkstream => w.kind === "new");
+    const byKey = new Map<string, NewWorkstream>(news.map((w) => [w.key, w] as const));
+    const ordered: NewWorkstream[] = [];
+    const visited = new Set<string>();
+    const visit = (key: string): void => {
+      if (visited.has(key)) return;
+      visited.add(key);
+      for (const next of byKey.get(key)?.after ?? []) visit(next);
+      const workstream = byKey.get(key);
+      if (workstream) ordered.push(workstream);
+    };
+    for (const w of news) visit(w.key);
+    for (const w of ordered) {
+      const child = this.store.create({
+        id: randomUUID(),
+        request: w.items.join("\n"),
+        title: w.title,
+      });
+      this.store.update(
+        child,
+        {
+          batchId: task.id,
+          tier: w.tier,
+          repo: w.repo,
+          branch: w.branch,
+          summary: w.summary,
+          acceptance: w.acceptance,
+          skills: w.skills,
+          phase:
+            w.tier === "fix" || w.tier === "debug"
+              ? "build"
+              : w.tier === "research"
+                ? "research"
+                : "plan",
+        },
+        `Split: ${w.key}`,
+      );
+      await this.syncRoadmapRow(child);
+      await this.exclusive(child.id, async () => this.startWork(child, null));
+    }
+    for (const w of split.workstreams) {
+      if (w.kind !== "attach") continue;
+      const target = this.store.all().find((t) => t.id.startsWith(w.task));
+      if (!target) continue;
+      this.store.update(
+        target,
+        {
+          steering: [
+            ...target.steering,
+            { at: new Date().toISOString(), mode: w.mode, text: w.items.join("\n") },
+          ],
+        },
+        `Split: added ${w.items.length} items`,
+      );
+    }
+    await this.end(task, "done", `Split into ${split.workstreams.length} workstreams`);
+    return `Started ${ordered.length} workstream${ordered.length === 1 ? "" : "s"}`;
+  }
+
+  // Starts a new intake agent for a split that the user wants to try again.
+  private async resplit(task: Task, note: string | null): Promise<string> {
+    const profile = await this.stronger(task, "intake");
+    this.store.update(task, { phase: "intake" });
+    const settings = await this.settings();
+    const context = await this.splitContext();
+    await this.createAgent(task, "intake", {
+      cwd: settings.workspaceRoot,
+      prompt: prompts.intakePrompt(task.request, context.repos, null, context.tasks),
+      profile,
+    });
+    return `Splitting again on ${profile}`;
+  }
+
+  // Delivers the queued steering items of a task to the agent of its delivery
+  // point, then empties the queue and logs it.
+  private async deliver(task: Task, delivery: DeliveryPoint | null): Promise<void> {
+    if (!delivery) return;
+    if (!task.steering.length) return;
+    const queued = [...task.steering];
+    const content = queued.map((item) => item.text).join("\n\n");
+    const dir = task.worktree;
+    if (dir) await git.writeTaskFile(dir, prompts.taskFile(task));
+    this.store.update(task, { steering: [] }, `Delivered steering to the ${delivery.agent} agent`);
+    const agentId = task.agents[delivery.agent];
+    if (agentId) await this.api().agents.ref(agentId).send(content);
+  }
+
   // ---- Stages -------------------------------------------------------------
 
   private async startWork(task: Task, note: string | null): Promise<void> {
     const settings = await this.settings();
     const repo = this.repoPath(task, settings);
+    const delivery = deliveryPoint(task);
     if (task.tier === "research") {
       this.store.update(task, { phase: "research" }, "Research started");
       await this.notion(task, { Status: "Active" });
@@ -435,6 +596,7 @@ export class Engine {
         prompt: prompts.researchPrompt(task, note),
         background: true,
       });
+      if (delivery) await this.deliver(task, delivery);
       return;
     }
 
@@ -467,6 +629,7 @@ export class Engine {
         workspaceId: workspace.id,
         prompt: prompts.planPrompt(task, note),
       });
+      if (delivery) await this.deliver(task, delivery);
       return;
     }
     await this.startBuild(task, note);
@@ -483,6 +646,7 @@ export class Engine {
       prompt: prompts.buildPrompt(task, note),
       profile,
     });
+    await this.deliver(task, deliveryPoint(task));
   }
 
   private async sendToBuild(task: Task, text: string): Promise<void> {
@@ -715,6 +879,16 @@ export class Engine {
           .agents.ref(task.agents.research!)
           .send(note ?? "Continue.");
         return "Sent";
+      case "split": {
+        if (action === "approve") return this.startAll(task, note);
+        if (action === "note") {
+          await this.api().agents.ref(task.agents.intake!).send(note ?? "Continue.");
+          return "Sent";
+        }
+        if (action === "escalate") return this.resplit(task, note);
+        await this.close(task, "split");
+        return "Closed";
+      }
       case "error":
         await this.resume(task);
         return "Retrying";

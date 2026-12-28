@@ -55,6 +55,42 @@ export const researchResult = z.object({
   summary: z.string().min(1),
 });
 
+// One workstream of a split. `new` starts a task of its own; `attach` sends
+// list items to an already open task.
+export const newWorkstream = z.object({
+  kind: z.literal("new"),
+  key: z.string().regex(/^[a-z0-9-]+$/),
+  repo: z.string().min(1),
+  tier: z.enum(tiers),
+  title: z.string().min(1),
+  branch: z.string().regex(/^[a-z0-9][a-z0-9._/-]*$/),
+  summary: z.string().min(1),
+  acceptance: z.array(z.string()).default([]),
+  skills: z.array(z.string()).default([]),
+  items: z.array(z.string()).min(1),
+  after: z.array(z.string()).default([]),
+});
+
+export const attachItems = z.object({
+  kind: z.literal("attach"),
+  task: z.string().min(6),
+  mode: z.enum(["add", "steer"]),
+  items: z.array(z.string()).min(1),
+  note: z.string().min(1),
+});
+
+export const splitResult = z.object({
+  status: z.literal("split"),
+  workstreams: z.array(z.discriminatedUnion("kind", [newWorkstream, attachItems])).min(1),
+});
+
+export const intakeBlock = z.union([intakeResult, splitResult]);
+
+export type NewWorkstream = z.output<typeof newWorkstream>;
+export type AttachItem = z.output<typeof attachItems>;
+export type SplitResult = z.output<typeof splitResult>;
+export type IntakeBlock = z.output<typeof intakeBlock>;
+
 export type Parsed<T> =
   | { kind: "ok"; value: T }
   | { kind: "missing" }
