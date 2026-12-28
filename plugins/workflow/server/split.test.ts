@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type AttachItem, type NewWorkstream, intakeBlock, parseBlock, splitResult } from "./result.ts";
-import { deliveryPoint, splitDetail, validateSplit, type SplitContext } from "./split.ts";
+import { deliveryPoint, splitDetail, startDelivery, validateSplit, type SplitContext } from "./split.ts";
 import { type Task, Store } from "./store.ts";
 
 const fence = "```";
@@ -282,4 +282,17 @@ test("deliveryPoint maps every row of the D5 table", () => {
   );
   assert.equal(deliveryPoint(taskOf({ phase: "done" })), null);
   assert.equal(deliveryPoint(taskOf({ phase: "closed" })), null);
+});
+
+test("startDelivery delivers the queued items when a task starts", () => {
+  const task = taskOf({
+    phase: "intake",
+    wait: { kind: "tier", message: "", detail: null, agentId: null },
+    tier: "fix",
+    steering: [{ at: "2026-12-28T00:00:00.000Z", mode: "add", text: "Add a toggle" }],
+  });
+  assert.deepEqual(deliveryPoint(task), { agent: "build", when: "start" });
+  assert.deepEqual(startDelivery(task, "build"), { agent: "build", when: "start" });
+  assert.deepEqual(startDelivery(task, "plan"), { agent: "plan", when: "start" });
+  assert.equal(startDelivery(taskOf({ phase: "build" }), "build"), null);
 });

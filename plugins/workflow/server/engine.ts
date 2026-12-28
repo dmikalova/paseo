@@ -30,7 +30,7 @@ import {
   type Parsed,
   type SplitResult,
 } from "./result.ts";
-import { deliveryPoint, steerPhases, splitDetail, validateSplit, type DeliveryPoint, type SplitContext } from "./split.ts";
+import { deliveryPoint, startDelivery, steerPhases, splitDetail, validateSplit, type DeliveryPoint, type SplitContext } from "./split.ts";
 import { activeStage, addCost, Store, totalCost, type Task, type Wait } from "./store.ts";
 
 type Outcome =
@@ -508,11 +508,16 @@ export class Engine {
     };
     for (const w of news) visit(w.key);
     const context = await this.splitContext();
-    const started = new Set<string>();
+    const startedWorkstreams: NewWorkstream[] = [];
+    let skippedItems = 0;
     try {
       for (const w of ordered) {
-        if (started.has(w.branch)) continue;
-        if (this.store.all().some((t) => t.batchId === task.id && t.branch === w.branch)) continue;
+        // A child of this batch that already has a stage agent started; a
+        // child whose start failed has no agent yet and gets started again.
+        const existing = this.store
+          .all()
+          .find((t) => t.batchId === task.id && t.branch === w.branch);
+        if (existing && (existing.agents.plan || existing.agents.build || existing.agents.research)) continue;
         const child = this.store.create({
           id: randomUUID(),
           request: w.items.join("\n"),
@@ -539,14 +544,19 @@ export class Engine {
         );
         await this.syncRoadmapRow(child);
         await this.exclusive(child.id, async () => this.startWork(child, null));
-        started.add(w.branch);
+        startedWorkstreams.push(w);
       }
       for (const w of split.workstreams) {
         if (w.kind !== "attach") continue;
         const target = this.store.all().find((t) => t.id.startsWith(w.task));
         // A target that finished since the split was validated cannot take
         // items, so the split sends its new workstreams instead.
-        if (!target || !steerPhases.includes(target.phase)) continue;
+        if (!target || !steerPhases.includes(target.phase)) {
+          // The target finished since the split was validated; the new
+          // workstreams start without the item instead of queueing it.
+          skippedItems += 1;
+          continue;
+        }
         this.store.update(
           target,
           {
@@ -559,7 +569,10 @@ export class Engine {
         );
       }
       await this.end(task, "done", `Split into ${split.workstreams.length} workstreams`);
-      return `Started ${ordered.length} workstream${ordered.length === 1 ? "" : "s"}`;
+      const startedCount = startedWorkstreams.length;
+      const plural = startedCount === 1 ? "" : "s";
+      const skipped = skippedItems ? ` Skipped ${skippedItems} item${skippedItems === 1 ? "" : "s"} for finished tasks.` : "";
+      return `Started ${startedCount} workstream${plural}${skipped}`;
     } catch (error) {
       // The split card stays on the task so the user can start the workstreams
       // again after a failure, without creating the same children twice.
@@ -614,7 +627,7 @@ export class Engine {
         prompt: prompts.researchPrompt(task, note),
         background: true,
       });
-      if (task.steering.length) await this.deliver(task, { agent: "research", when: "start" });
+      await this.deliver(task, startDelivery(task, "research"));
       return;
     }
 
@@ -647,7 +660,7 @@ export class Engine {
         workspaceId: workspace.id,
         prompt: prompts.planPrompt(task, note),
       });
-      if (task.steering.length) await this.deliver(task, { agent: "plan", when: "start" });
+      await this.deliver(task, startDelivery(task, "plan"));
       return;
     }
     await this.startBuild(task, note);
@@ -664,7 +677,7 @@ export class Engine {
       prompt: prompts.buildPrompt(task, note),
       profile,
     });
-    if (task.steering.length) await this.deliver(task, { agent: "build", when: "start" });
+    await this.deliver(task, startDelivery(task, "build"));
   }
 
   private async sendToBuild(task: Task, text: string): Promise<void> {

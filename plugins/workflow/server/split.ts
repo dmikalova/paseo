@@ -124,6 +124,13 @@ export function deliveryPoint(task: Task): DeliveryPoint | null {
   }
 }
 
+// The delivery for a task that starts, taken from its queued steering and the
+// stage it starts on. The wait that marked a task as waiting at the tier is
+// cleared before the start runs, so the start delivery is picked here.
+export function startDelivery(task: Task, stage: Stage): DeliveryPoint | null {
+  return task.steering.length ? { agent: stage, when: "start" } : null;
+}
+
 // The Markdown of the split card: one block per workstream, new or added, with
 // the items it covers.
 export function splitDetail(split: SplitResult, context: SplitContext): string {
