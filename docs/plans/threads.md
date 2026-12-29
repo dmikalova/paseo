@@ -109,9 +109,10 @@ the state of its repos and its deploys.
 3. Build the thread plugin beside the workflow plugin.
 4. Do the Cloudflare migration as the first project.
 5. Build the nested sidebar and the question cards. Each one can be turned off.
-6. Remove the workflow plugin, import the Notion Roadmap once, and archive diatom.
+6. Remove the workflow plugin, and import the Notion Roadmap once.
 
 All the steps are complete, except the Cloudflare migration. It is item T-36 in the tracker.
+The diatom repo stays open until its migration is complete.
 
 The alert triage (T-29), the milestone queue (T-30) and the GPU gate (T-31) are ideas in the tracker.
 
