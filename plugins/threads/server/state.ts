@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { HelperKind, Role } from "../shared/contracts.ts";
+import type { HelperKind, Question, Role } from "../shared/contracts.ts";
 
 export interface Usage {
   thread: string;
@@ -59,22 +59,33 @@ export interface Helper {
   idleSeen: number;
 }
 
+/** A round of questions that waits for the user. */
+export interface Round {
+  id: string;
+  questions: Question[];
+  // Saved before the delivery, so a restart sends the same message again.
+  answer: string | null;
+}
+
 export interface State {
   threads: Record<string, Thread>;
   helpers: Record<string, Helper>;
   // The agents that wait for a usage limit, with the time to continue.
   paused: Record<string, string>;
   usage: Record<string, Usage>;
+  // The open round of each thread.
+  rounds: Record<string, Round>;
 }
 
 /** The records of the open threads. They survive a restart of the daemon. */
 export class Store {
   readonly state: State;
   private readonly file: string;
+  private readonly listeners = new Set<() => void>();
 
   constructor(file: string) {
     this.file = file;
-    const empty: State = { threads: {}, helpers: {}, paused: {}, usage: {} };
+    const empty: State = { threads: {}, helpers: {}, paused: {}, usage: {}, rounds: {} };
     try {
       this.state = { ...empty, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
     } catch (error) {
@@ -89,6 +100,13 @@ export class Store {
     const temp = `${this.file}.tmp`;
     writeFileSync(temp, JSON.stringify(this.state, null, 2));
     renameSync(temp, this.file);
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Calls the listener after each save. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
   }
 
   threads(): Thread[] {
@@ -107,6 +125,7 @@ export class Store {
   forget(agentId: string): void {
     delete this.state.threads[agentId];
     delete this.state.paused[agentId];
+    delete this.state.rounds[agentId];
     for (const helper of this.helpers(agentId)) {
       delete this.state.helpers[helper.agentId];
       delete this.state.paused[helper.agentId];

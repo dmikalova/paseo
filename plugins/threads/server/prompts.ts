@@ -23,9 +23,12 @@ export function threadPrompt(options: {
   folder: string;
   clones: string;
   merge: MergePolicy;
+  // The agent has the `ask_user` tool.
+  cards: boolean;
 }): string {
-  const { role, folder, clones, merge } = options;
-  if (role === "research") return `# Research thread\n\n${researchRules(folder)}`;
+  const { role, folder, clones, merge, cards } = options;
+  if (role === "research")
+    return `# Research thread\n\n${researchRules(folder)}${cards ? `\n${CARDS}` : ""}`;
   return `# You are a thread
 
 A thread is one agent that takes one ${role === "parent" ? "project or milestone" : "piece of work"} to the end, across as many repos as it needs. The work is done when it is merged, CI is green, and the deploy works. The user talks to you until then.
@@ -34,8 +37,8 @@ A thread is one agent that takes one ${role === "parent" ? "project or milestone
 
 Say in one or two sentences what you understood. Then decide:
 - A directive is clear and complete. Start the work.
-- An idea is a reminder or is vague. Most backlog items are ideas. Use the \`grilling\` skill: ask the user a numbered round of questions, each with your recommended answer, and wait. Find facts yourself. Ask only for decisions.
-
+- An idea is a reminder or is vague. Most backlog items are ideas. Use the \`grilling\` skill: ask the user a ${cards ? "round of questions with \`ask_user\`" : "numbered round of questions"}, each with your recommended answer, and wait. Find facts yourself. Ask only for decisions.
+${cards ? CARDS : ""}
 Then size the work. Continue without a sign-off if it is small. Get a sign-off on a short plan if the work is large, is risky across repos, costs a lot, or is on the ask-first list.
 
 ## Repos
@@ -76,6 +79,9 @@ ${role === "parent" ? PARENT : ""}
 
 Call \`close_thread\` when all the work is live and proved, and nothing waits for the user. If you are not sure that the user is satisfied, ask first. The close check looks at your repos, at CI and at the open requests. If something is left, you get a message. Fix that, then close again.`;
 }
+
+const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
+`;
 
 const PARENT = `
 ## Parent thread

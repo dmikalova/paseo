@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import type { HelperKind, Role, ThreadSettings, ThreadView, Work } from "../shared/contracts.ts";
+import { answerText, matchChoice } from "../shared/answers.ts";
+import type {
+  HelperKind,
+  Question,
+  Role,
+  RoundView,
+  ThreadSettings,
+  ThreadView,
+  Work,
+} from "../shared/contracts.ts";
 import { limitResume } from "./limits.ts";
 import * as prompts from "./prompts.ts";
 import type { RepoState, Repos } from "./repos.ts";
@@ -132,12 +141,77 @@ export class Engine {
       pausedUntil: store.state.paused[thread.agentId] ?? null,
       closing: thread.closing !== null,
       costUsd: store.usage(thread.agentId).reduce((sum, usage) => sum + usage.costUsd, 0),
+      round: this.openRound(thread.agentId),
     }));
   }
 
   /** Sends a message to an open thread without an interruption of its turn. */
   async tell(agentId: string, text: string): Promise<void> {
     await this.o.paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue" });
+  }
+
+  // ---- Questions ------------------------------------------------------------
+
+  /** Shows a round of questions to the user. The answers come later as a message. */
+  async ask(agentId: string, questions: Question[]): Promise<string> {
+    const { store } = this.o;
+    if (this.thread(agentId).closing)
+      throw new Error("The close check runs. Wait for its result before you ask");
+    if (!(await this.o.settings()).questionCards)
+      return "Question cards are off. Write the questions in your last message, and end your turn.";
+    if (store.state.rounds[agentId]?.answer)
+      throw new Error("The user answered your last questions. End your turn to get the answers");
+    const replaced = this.openRound(agentId)?.questions.length ?? 0;
+    store.state.rounds[agentId] = {
+      id: randomUUID(),
+      questions: questions.map(matchChoice),
+      answer: null,
+    };
+    store.save();
+    return [
+      "The user sees the questions on a card. End your turn now, and do not repeat the questions.",
+      "The answers come as the next message of the user.",
+      ...(replaced > 0
+        ? [`This card replaced your card with ${replaced} open question(s). They have no answer.`]
+        : []),
+    ].join(" ");
+  }
+
+  /** Sends the answers of the card. The first answer to a round is the only one. */
+  async answer(agentId: string, roundId: string, answers: (string | null)[]): Promise<void> {
+    const { store } = this.o;
+    const round = store.state.rounds[agentId];
+    if (round?.id !== roundId || round.answer !== null)
+      throw new Error("These questions already have an answer");
+    round.answer = answerText(round.questions, answers);
+    store.save();
+    await this.sendAnswer(agentId);
+  }
+
+  /** Removes the card, because the user answers in the chat or closes the thread. */
+  dropRound(agentId: string): void {
+    if (!this.openRound(agentId)) return;
+    delete this.o.store.state.rounds[agentId];
+    this.o.store.save();
+  }
+
+  private openRound(agentId: string): RoundView | null {
+    const round = this.o.store.state.rounds[agentId];
+    return round && round.answer === null ? { id: round.id, questions: round.questions } : null;
+  }
+
+  // The daemon drops a second message with the same id, so a retry is safe.
+  private sendAnswer(agentId: string): Promise<void> {
+    return this.exclusive(`round:${agentId}`, async () => {
+      const { store, paseo } = this.o;
+      const round = store.state.rounds[agentId];
+      if (!round || round.answer === null) return;
+      await paseo.agents
+        .ref(agentId)
+        .send(round.answer, { activeTurnBehavior: "queue", messageId: `round-${round.id}` });
+      if (store.state.rounds[agentId] === round) delete store.state.rounds[agentId];
+      store.save();
+    }).catch((error) => console.error("[threads] answers wait:", message(error)));
   }
 
   // ---- Close ----------------------------------------------------------------
@@ -150,6 +224,7 @@ export class Engine {
       if (thread.closing) return "The close check already runs. Its result comes as a message.";
       const states = await repos.inspect(thread.slug, noCi);
       const left = [
+        ...(this.openRound(agentId) ? ["The user did not answer your questions"] : []),
         ...store.helpers(agentId).map((helper) => `Helper "${helper.title}" is ${helper.state}`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];
@@ -459,6 +534,7 @@ export class Engine {
         store.save();
       }
     }
+    for (const agentId of Object.keys(store.state.rounds)) await this.sendAnswer(agentId);
     for (const helper of store.helpers()) {
       if (helper.state === "done") {
         await this.deliver(helper);

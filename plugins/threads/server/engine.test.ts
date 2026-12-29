@@ -9,6 +9,7 @@ import { Engine, finalText, type EngineOptions } from "./engine.ts";
 import type { RepoState } from "./repos.ts";
 import { mayClose, threadPrompt } from "./prompts.ts";
 import { addUsage, Store } from "./state.ts";
+import { threadTools } from "./tools.ts";
 
 const PROFILES = [
   { id: "gemini-flash", provider: "antigravity", model: "gemini" },
@@ -22,6 +23,7 @@ interface FakeAgent {
   status: string;
   text: string;
   sent: string[];
+  messageIds: (string | undefined)[];
   background: number;
   prompts: string[];
   archived: boolean;
@@ -41,11 +43,20 @@ function setup(profiles = PROFILES) {
     trackerFails: false,
     sendFails: false,
     findings: null as string | null,
+    settings: {},
   };
   let workspaces = 0;
   const create = async (options: FakeAgent["options"]) => {
     agents.set(options.agentId, {
-      ...{ options, status: "running", text: "", sent: [], background: 0, archived: false },
+      ...{
+        options,
+        status: "running",
+        text: "",
+        sent: [],
+        messageIds: [],
+        background: 0,
+        archived: false,
+      },
       prompts: ["first", "also fix the docs"],
     });
   };
@@ -72,9 +83,10 @@ function setup(profiles = PROFILES) {
           },
           refresh: async () => ({}),
           current: () => ({ backgroundWork: { count: agent.background } }),
-          send: async (text: string) => {
+          send: async (text: string, { messageId }: { messageId?: string } = {}) => {
             if (world.sendFails) throw new Error("the daemon is busy");
             agent.sent.push(text);
+            agent.messageIds.push(messageId);
           },
           archive: async () => void (agent.archived = true),
           timeline: {
@@ -111,7 +123,7 @@ function setup(profiles = PROFILES) {
         tracked.push(`done ${item}`);
       },
     },
-    settings: async () => threadSettings.schema.parse({}),
+    settings: async () => threadSettings.schema.parse(world.settings),
     merge: "push",
   } as unknown as EngineOptions;
   const engine = new Engine(options);
@@ -295,10 +307,93 @@ test("only the last clear verdict closes a thread", () => {
 });
 
 test("the prompt follows the merge policy", () => {
-  const base = { role: "item", folder: "/f", clones: "/c" } as const;
+  const base = { role: "item", folder: "/f", clones: "/c", cards: true } as const;
   assert.match(threadPrompt({ ...base, merge: "push" }), /No person reviews it/);
   assert.match(threadPrompt({ ...base, merge: "pull_request" }), /do not merge/);
   assert.doesNotMatch(threadPrompt({ ...base, merge: "pull_request" }), /No person reviews/);
+});
+
+test("the prompt names the question tool only when the agent has it", () => {
+  const base = { folder: "/f", clones: "/c", merge: "push" } as const;
+  for (const role of ["item", "parent", "research"] as const) {
+    assert.match(threadPrompt({ ...base, role, cards: true }), /ask_user/);
+    assert.doesNotMatch(threadPrompt({ ...base, role, cards: false }), /ask_user|card/);
+  }
+});
+
+const QUESTIONS = [
+  { title: "Store", body: "", choices: ["A. SQLite", "B. Files"], recommended: "A", reason: "" },
+  { title: "Name", body: "", choices: [], recommended: "den", reason: "" },
+];
+
+async function asked() {
+  const t = setup();
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  await t.engine.ask(agentId, QUESTIONS);
+  return { ...t, agentId, round: t.engine.list()[0].round!, agent: t.agents.get(agentId)! };
+}
+
+test("a round survives a restart, and its answers arrive once", async () => {
+  const t = await asked();
+  const restarted = new Engine({ ...t.options, store: new Store(t.file) });
+  assert.deepEqual(restarted.list()[0].round, t.round);
+  const send = () => restarted.answer(t.agentId, t.round.id, [null, "home"]);
+  const results = await Promise.allSettled([send(), send()]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    ["fulfilled", "rejected"],
+  );
+  assert.equal(t.agent.sent.length, 1);
+  assert.match(t.agent.sent[0], /Store: A\. SQLite \(your recommendation\)\n.*: home$/);
+  assert.equal(restarted.list()[0].round, null);
+  assert.deepEqual(new Store(t.file).state.rounds, {});
+});
+
+test("answers that fail to arrive go again with the same id", async () => {
+  const t = await asked();
+  t.world.sendFails = true;
+  await t.engine.answer(t.agentId, t.round.id, [null, null]);
+  assert.equal(t.engine.list()[0].round, null);
+  await assert.rejects(t.engine.ask(t.agentId, QUESTIONS), /End your turn/);
+  t.engine.dropRound(t.agentId);
+  t.world.sendFails = false;
+  await new Engine({ ...t.options, store: new Store(t.file) }).tick();
+  assert.deepEqual(t.agent.messageIds, [`round-${t.round.id}`]);
+});
+
+test("a chat answer, a new round and a close remove the old round", async () => {
+  const t = await asked();
+  t.engine.dropRound(t.agentId);
+  assert.equal(t.engine.list()[0].round, null);
+  await assert.rejects(t.engine.answer(t.agentId, t.round.id, [null, null]), /already/);
+
+  await t.engine.ask(t.agentId, QUESTIONS);
+  assert.match(await t.engine.ask(t.agentId, QUESTIONS.slice(1)), /replaced your card with 2/);
+  assert.equal(t.engine.list()[0].round!.questions.length, 1);
+
+  assert.match(await t.engine.close(t.agentId, "done"), /did not answer your questions/);
+  await t.engine.archived("w1");
+  assert.deepEqual(new Store(t.file).state.rounds, {});
+});
+
+test("a wrong number of answers leaves the round open", async () => {
+  const t = await asked();
+  await assert.rejects(t.engine.answer(t.agentId, t.round.id, [null]), /Each question/);
+  assert.equal(t.engine.list()[0].round!.id, t.round.id);
+});
+
+test("with the cards off, the agent asks in the chat", async () => {
+  const t = setup();
+  t.world.settings = { questionCards: false };
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  assert.match(await t.engine.ask(agentId, QUESTIONS), /cards are off/);
+  assert.equal(t.engine.list()[0].round, null);
+  const names = (cards: boolean) =>
+    threadTools(t.engine, t.options.repos, { role: "item", cards }).map(({ name }) => name);
+  assert.deepEqual(
+    names(true).filter((name) => !names(false).includes(name)),
+    ["ask_user"],
+  );
 });
 
 test("the final text starts after the last tool call", () => {

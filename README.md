@@ -103,7 +103,19 @@ There are three kinds of threads:
 | Project | Owns a project or a milestone. It proposes what is next, and it opens a work thread for the item that you pick. | `opus-medium` |
 | Research | One question. The result goes to the thread that asked. | `gemini-flash` |
 
-Settings → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
+Plugins → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
+
+### Question cards
+
+A thread asks a round of questions with the `ask_user` tool. The questions show on a card at the end of its chat, and at the top of the **Threads** screen. The recommended answers are already marked.
+
+- To accept all recommendations, tap the button once.
+- To decide something else, select a choice, write your own answer, or do both. Then send the answers.
+- You can also answer in the chat. The card then goes away.
+
+The tool does not wait for you. The agent ends its turn, and your answers come to it as your next message. The plugin keeps the open round in `threads.json`, so a card stays after a restart. A round accepts one set of answers. A new round replaces an open round, and the close of a thread removes it.
+
+To turn the cards off, use the **Question cards** switch. A thread then asks in the chat. A card that is already open stays until you answer it. An agent of a provider without plugin tools always asks in the chat.
 
 ### Thread tools
 
@@ -111,6 +123,7 @@ Settings → **Threads** changes the profile of each kind of thread and of each 
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `ask_user` | Shows a round of questions on a card. |
 | `open_thread`, `list_threads`, `tell_thread`, `tell_parent` | Work with other threads. |
 | `close_thread` | Runs the close check. |
 
@@ -122,7 +135,7 @@ One local helper runs at a time on the instance, because the model server answer
 
 The agent closes the thread when the work is live, or you type `/close-thread`. The plugin checks these points in order:
 
-1. No helper runs.
+1. No helper runs, and no question card is open.
 2. No worktree has uncommitted, unpushed or stashed work, and all commits are on the default branch.
 3. CI is green for the last commit of each repo.
 4. A `check` helper compares your requests with the result and finds nothing left.

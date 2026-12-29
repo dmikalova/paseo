@@ -1,4 +1,4 @@
-import { defineRpc, defineSettings } from "@getpaseo/plugin";
+import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /** The kinds of work that each have their own model. */
@@ -34,9 +34,26 @@ export const threadSettings = defineSettings({
     // The local model server answers one request at a time.
     localHelpers: z.number().int().min(1).max(8).default(1),
     paidHelpers: z.number().int().min(1).max(16).default(4),
+    questionCards: z.boolean().default(true),
   }),
 });
 export type ThreadSettings = z.output<typeof threadSettings.schema>;
+
+export const questionSchema = z.object({
+  title: z.string().trim().min(1).describe("A few words"),
+  body: z.string().default("").describe("What the user must know to decide. Markdown."),
+  choices: z.array(z.string().trim().min(1)).max(8).default([]).describe("The options, if any"),
+  recommended: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("Your recommended answer: the exact text of one choice, or your own text"),
+  reason: z.string().default("").describe("Why you recommend it, in one sentence"),
+});
+export type Question = z.output<typeof questionSchema>;
+
+const roundView = z.object({ id: z.string(), questions: z.array(questionSchema) });
+export type RoundView = z.output<typeof roundView>;
 
 const threadView = z.object({
   agentId: z.string(),
@@ -52,6 +69,8 @@ const threadView = z.object({
   pausedUntil: z.string().nullable(),
   closing: z.boolean(),
   costUsd: z.number(),
+  // The questions that wait for an answer of the user.
+  round: roundView.nullable(),
 });
 export type ThreadView = z.output<typeof threadView>;
 
@@ -78,4 +97,24 @@ export const closeThread = defineRpc({
   permissions: ["workspace.write"],
   input: z.object({ agentId: z.string() }),
   output: z.object({ message: z.string() }),
+});
+
+export const answerRound = defineRpc({
+  name: "threads.answer",
+  permissions: ["workspace.write"],
+  input: z.object({
+    agentId: z.string(),
+    roundId: z.string(),
+    // One for each question. Null accepts the recommendation.
+    answers: z.array(z.string().trim().min(1).nullable()),
+  }),
+  output: z.object({}),
+});
+
+/** Sends an empty event after each change of the threads. */
+export const threadsChanged = defineSubscription({
+  name: "threads.changed",
+  permissions: ["workspace.read"],
+  input: z.object({}),
+  event: z.object({}),
 });

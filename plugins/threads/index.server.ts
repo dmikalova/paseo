@@ -8,11 +8,13 @@ import { Store } from "./server/state.ts";
 import { threadTools } from "./server/tools.ts";
 import { Tracker } from "./server/tracker.ts";
 import {
+  answerRound,
   closeThread,
   listThreads,
   roles,
   startThread,
   threadSettings,
+  threadsChanged,
   type Role,
 } from "./shared/contracts.ts";
 
@@ -28,18 +30,20 @@ export default function contribute(server: PluginServerContext) {
     clones: process.env.PASEO_THREADS_CLONES ?? "/workspace",
     threads: join(home, "worktrees", "threads"),
   });
+  const store = new Store(join(server.dataDir, "threads.json"));
+  const readSettings = async () => {
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error("The thread settings are not valid");
+    return state.values;
+  };
   const engine = new Engine({
     paseo: server.paseo,
     notify: (input) => server.notifications.send(input),
-    store: new Store(join(server.dataDir, "threads.json")),
+    store,
     repos,
     tracker: new Tracker(),
     merge,
-    settings: async () => {
-      const state = await settings.read();
-      if (state.status !== "ready") throw new Error("The thread settings are not valid");
-      return state.values;
-    },
+    settings: readSettings,
   });
   const report = (what: string) => (error: unknown) =>
     console.error(`[threads] ${what} failed:`, error);
@@ -49,8 +53,16 @@ export default function contribute(server: PluginServerContext) {
     const { agentId, workspaceId } = await engine.open(input);
     return { agentId, workspaceId };
   });
+  server.handle(answerRound, async ({ agentId, roundId, answers }) => {
+    await engine.answer(agentId, roundId, answers);
+    return {};
+  });
+  server.handle(threadsChanged, (_input, { push }) =>
+    store.onChange(() => push({}).catch(report("change event"))),
+  );
   server.handle(closeThread, async ({ agentId }) => {
     const thread = engine.thread(agentId);
+    engine.dropRound(agentId);
     if (thread.role !== "research") {
       await engine.tell(agentId, "The user wants to close this thread. Call `close_thread` now.");
       return { message: "The thread starts its close check" };
@@ -63,14 +75,26 @@ export default function contribute(server: PluginServerContext) {
     const role = roles.find((known) => known === request.labels["thread-role"]) as Role | undefined;
     const slug = request.labels["thread-slug"];
     if (!role || !slug || request.background || request.purpose === "history") return;
+    // A session must open even when the settings are damaged.
+    const on = await readSettings().then(
+      ({ questionCards }) => questionCards,
+      () => false,
+    );
+    const cards = on && request.capabilities.tools;
     return {
       ...request,
-      tools: [...request.tools, ...threadTools(engine, repos, role)],
+      tools: [...request.tools, ...threadTools(engine, repos, { role, cards })],
       appendSystemPrompt: [
         ...(request.appendSystemPrompt ?? []),
-        threadPrompt({ role, folder: repos.folder(slug), clones: repos.clones, merge }),
+        threadPrompt({ role, folder: repos.folder(slug), clones: repos.clones, merge, cards }),
       ],
     };
+  });
+
+  // Helper reports and messages of other agents do not answer a question.
+  server.addHook("agent.message.before", async ({ request }, { origin }) => {
+    if (request.source === "agent" || origin.agentId || origin.transport === "plugin") return;
+    engine.dropRound(request.agent.id);
   });
 
   // Hooks time out after 30 seconds, so the work runs after they return.

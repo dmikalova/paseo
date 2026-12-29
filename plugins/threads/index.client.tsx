@@ -1,8 +1,10 @@
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Text } from "react-native";
+import { useThreads } from "./client/data";
+import { ChatQuestions } from "./client/questions";
 import { ThreadSettingsScreen } from "./client/settings";
-import { Threads, useThreads } from "./client/threads";
+import { Threads } from "./client/threads";
 import { closeThread } from "./shared/contracts";
 
 function ThreadsItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
@@ -29,6 +31,7 @@ function ThreadsItem({ currentScreen, openScreen, theme }: PluginSidebarItemProp
 export default function contribute(client: PluginClientContext) {
   client.addScreen({ id: "threads", title: "Threads", Component: Threads });
   client.addSidebarHeaderItem({ id: "threads", title: "Threads", Component: ThreadsItem });
+  client.addChatFooterItem({ id: "questions", Component: ChatQuestions });
   client.addSettingsScreen({
     id: "threads",
     title: "Threads",

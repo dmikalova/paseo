@@ -1,18 +1,19 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { listThreads, startThread, type Role, type ThreadView } from "../shared/contracts";
+import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
+import { THREADS_KEY, useThreads } from "./data";
+import { QuestionCard } from "./questions";
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
   { role: "item", label: "Work", hint: "One piece of work, across all the repos that it needs." },
   { role: "parent", label: "Project", hint: "Owns a project or a milestone, and opens threads." },
   { role: "research", label: "Research", hint: "One question, on the research model." },
 ];
-const KEY = ["threads"];
 
 type Theme = PluginScreenProps["theme"];
 
@@ -65,13 +66,6 @@ function makeStyles(theme: Theme, compact: boolean) {
 
 type Styles = ReturnType<typeof makeStyles>;
 
-/** Reads the open threads every 10 seconds. */
-export function useThreads(): { threads: ThreadView[]; error: Error | null } {
-  const list = useRpc(listThreads);
-  const query = useQuery({ queryKey: KEY, queryFn: () => list({}), refetchInterval: 10_000 });
-  return { threads: query.data?.threads ?? [], error: query.error };
-}
-
 function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void }) {
   const { styles } = props;
   const [request, setRequest] = useState("");
@@ -85,7 +79,7 @@ function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void
     onSuccess: ({ agentId }) => {
       setRequest("");
       setItem("");
-      void client.invalidateQueries({ queryKey: KEY });
+      void client.invalidateQueries({ queryKey: THREADS_KEY });
       props.onStarted(agentId);
     },
     onError: (error) => toast.error(error.message),
@@ -165,6 +159,14 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
   const open = (agentId: string) => navigation?.openAgent({ serverId: host.id, agentId });
   return (
     <ScrollView contentContainerStyle={styles.page}>
+      {threads.map(({ agentId, title, round }) =>
+        round ? (
+          <View key={round.id} style={styles.form}>
+            <Text style={styles.heading}>Questions: {title}</Text>
+            <QuestionCard theme={theme} agentId={agentId} round={round} />
+          </View>
+        ) : null,
+      )}
       <StartForm styles={styles} onStarted={open} />
       <Text style={styles.heading}>Open threads</Text>
       {error ? <Text style={styles.text}>The list did not load: {error.message}</Text> : null}

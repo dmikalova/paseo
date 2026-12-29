@@ -36,7 +36,7 @@ User stories:
 1. The thread reads its item from the tracker, if it has one.
 2. The thread does the **understanding check**. It says if the request is a directive or an idea.
    - A directive is clear and complete. The thread starts the work.
-   - An idea is a reminder. The thread asks the user a round of questions first.
+   - An idea is a reminder. The thread asks the user a round of questions first, on a question card.
 3. The thread says how large the work is. Large work gets a plan that the user approves. Work is
    large if it spans repos in a risky way, touches the ask-first list, or costs a lot.
 
@@ -117,4 +117,8 @@ The alert triage, the milestone queue and the GPU gate are ideas in the Notion R
 
 - Does Paseo work well with a workspace that holds many worktrees?
 - Can helper tabs stay hidden, so that a thread has one tab?
-- Can a plugin tool wait for the answers of a question card?
+
+## Closed points
+
+- A plugin tool does not wait for the answers of a question card. A wait of hours does not survive a
+  restart of the daemon. The tool returns at once, and the answers come as a message of the user.

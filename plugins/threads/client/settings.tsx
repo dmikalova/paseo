@@ -1,5 +1,10 @@
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import {
+  SettingsCard,
+  SettingsSection,
+  SettingsSelect,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text } from "react-native";
 import { threadSettings, type ThreadSettings, type Work } from "../shared/contracts";
@@ -71,6 +76,16 @@ export function ThreadSettingsScreen() {
             value={String(values.paidHelpers)}
             options={counts}
             onValueChange={(value) => save({ ...values, paidHelpers: Number(value) })}
+          />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="In the app">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Question cards"
+            hint="Off: a thread asks its questions in the chat. A card that is already open stays."
+            value={values.questionCards}
+            onValueChange={(value) => save({ ...values, questionCards: value })}
           />
         </SettingsCard>
       </SettingsSection>

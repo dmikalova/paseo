@@ -1,11 +1,23 @@
 import { defineAgentTool, type AgentToolDefinition } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { helperKinds, roles, type Role } from "../shared/contracts.ts";
+import { helperKinds, questionSchema, roles, type Role } from "../shared/contracts.ts";
 import type { Engine } from "./engine.ts";
 import type { Repos } from "./repos.ts";
 
 /** The tools of a thread. A research thread cannot change repos or start work. */
-export function threadTools(engine: Engine, repos: Repos, role: Role): AgentToolDefinition[] {
+export function threadTools(
+  engine: Engine,
+  repos: Repos,
+  { role, cards }: { role: Role; cards: boolean },
+): AgentToolDefinition[] {
+  const ask = defineAgentTool({
+    name: "ask_user",
+    title: "Ask the user",
+    description:
+      "Ask the user a round of questions on a card, each with your recommended answer. It returns at once: end your turn after it. The answers come as the next message of the user. If the user writes in the chat instead, the card goes away. A new round replaces an open one, so put all the questions in one call.",
+    input: z.object({ questions: z.array(questionSchema).min(1).max(12) }),
+    execute: async ({ questions }, { agent }) => ({ text: await engine.ask(agent.id, questions) }),
+  });
   const close = defineAgentTool({
     name: "close_thread",
     title: "Close this thread",
@@ -38,7 +50,8 @@ export function threadTools(engine: Engine, repos: Repos, role: Role): AgentTool
       return { text: "Sent." };
     },
   });
-  if (role === "research") return [close, tellParent];
+  const shared = [...(cards ? [ask] : []), tellParent, close];
+  if (role === "research") return shared;
 
   return [
     defineAgentTool({
@@ -138,7 +151,6 @@ export function threadTools(engine: Engine, repos: Repos, role: Role): AgentTool
         return { text: "Sent." };
       },
     }),
-    tellParent,
-    close,
+    ...shared,
   ];
 }
