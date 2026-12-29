@@ -173,10 +173,16 @@ config.agents.resumePrompt =
 
 // The plugins from the image. The daemon compiles them at each start, so an
 // image update brings the new code. Other plugins are kept.
+const imagePlugins = "/usr/share/paseo/plugins/";
+const plugins = ["threads"];
 config.pluginsEnabled = true;
 config.plugins ??= {};
-for (const id of ["workflow", "threads"])
-  config.plugins[id] = { source: "directory", path: `/usr/share/paseo/plugins/${id}`, enabled: true };
+// A home can still name a plugin that a newer image does not have.
+for (const [id, plugin] of Object.entries(config.plugins))
+  if (plugin?.source === "directory" && plugin.path?.startsWith(imagePlugins) && !plugins.includes(id))
+    delete config.plugins[id];
+for (const id of plugins)
+  config.plugins[id] = { source: "directory", path: `${imagePlugins}${id}`, enabled: true };
 
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
 JS

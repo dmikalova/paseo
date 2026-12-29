@@ -6,7 +6,7 @@
     "provider": "claude",
     "model": "claude-fable-5-1",
     "thinkingOptionId": "high",
-    "notes": "Use it only when the user asks for deep thinking. The top of the escalation list."
+    "notes": "Use it only when the user asks for deep thinking."
   },
   {
     "id": "opus-high",
@@ -15,7 +15,7 @@
     "provider": "claude",
     "model": "claude-opus-5-5",
     "thinkingOptionId": "high",
-    "notes": "Deep spec and plan work. Not a default: pick it in the settings or with Escalate."
+    "notes": "Deep spec and plan work. Not a default: pick it in the settings."
   },
   {
     "id": "opus-medium",
@@ -24,7 +24,7 @@
     "provider": "claude",
     "model": "claude-opus-5-5",
     "thinkingOptionId": "medium",
-    "notes": "The default for the plan and research stages. 200k context."
+    "notes": "The default for project threads and review helpers. 200k context."
   },
   {
     "id": "sonnet-medium",
@@ -33,7 +33,7 @@
     "provider": "claude",
     "model": "claude-sonnet-5-5",
     "thinkingOptionId": "medium",
-    "notes": "The default for the intake, review and conflicts stages, and the first paid step when a local build fails its check."
+    "notes": "The default for work threads and check helpers, and the fallback when an instance does not have a profile."
   },
   {
     "id": "credit-sonnet-medium",
@@ -42,14 +42,14 @@
     "provider": "credit",
     "model": "claude-sonnet-5-5",
     "thinkingOptionId": "medium",
-    "notes": "The default for the intake, review and conflicts stages when the instance has an API key. It spends the monthly API credit."
+    "notes": "Not a default: pick it in the settings. It spends the monthly API credit, and it needs an API key."
   },
   {
     "id": "flint-local",
     "name": "Flint local",
     "provider": "local",
     "model": "flint",
-    "notes": "The default for the build stage, one plan slice per agent. No cost. About 70 tok/s on den, with a 192k context. A paid agent takes over at the second failed check."
+    "notes": "The default for build helpers, one narrow change per agent. No cost. About 70 tok/s on den, with a 192k context."
   },
   {
     "id": "gemini-flash",

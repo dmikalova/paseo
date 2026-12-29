@@ -1,6 +1,0 @@
-{
-  "id": "workflow",
-  "name": "Workflow",
-  "description": "Runs each task through intake, build, check, review and ship, and shows what needs you in one Inbox.",
-  "requirements": { "paseo": ">=0.13.0" }
-}
