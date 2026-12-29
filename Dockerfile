@@ -21,6 +21,8 @@ ARG MAGE_VERSION=1.17.2
 ARG LEFTHOOK_VERSION=2.2.2
 # renovate: datasource=github-releases depName=dmikalova/project-standards
 ARG PROJECT_STANDARDS_VERSION=1.36.0
+# renovate: datasource=github-releases depName=dmikalova/tasks
+ARG TASKS_VERSION=1.26.0
 # renovate: datasource=npm depName=vite-plus
 ARG VITE_PLUS_VERSION=1.12.0
 # renovate: datasource=npm depName=pnpm
@@ -53,7 +55,8 @@ RUN set -eux; \
     for pkg in \
       "github.com/magefile/mage@v${MAGE_VERSION}" \
       "github.com/evilmartians/lefthook/v2@v${LEFTHOOK_VERSION}" \
-      "github.com/dmikalova/project-standards/cmd/project-standards@v${PROJECT_STANDARDS_VERSION}"; do \
+      "github.com/dmikalova/project-standards/cmd/project-standards@v${PROJECT_STANDARDS_VERSION}" \
+      "github.com/dmikalova/tasks/cmd/tasks@v${TASKS_VERSION}"; do \
       GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/gocache /usr/local/go/bin/go install "$pkg"; \
     done; \
     rm -rf /tmp/go /tmp/gocache
