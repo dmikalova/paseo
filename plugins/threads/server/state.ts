@@ -1,0 +1,162 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { HelperKind, Role } from "../shared/contracts.ts";
+
+export interface Usage {
+  thread: string;
+  provider: string;
+  model: string;
+  costUsd: number;
+  // The last reported cost finds a cumulative report.
+  lastCostUsd: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  // A turn with no usage leaves the old counts in place.
+  lastTurn: string | null;
+}
+
+export interface Thread {
+  agentId: string;
+  workspaceId: string;
+  slug: string;
+  title: string;
+  role: Role;
+  request: string;
+  item: string | null;
+  parentAgentId: string | null;
+  startedAt: string;
+  closing: Closing | null;
+}
+
+/** A close in progress. Each step is saved, so a restart continues it. */
+export interface Closing {
+  phase: "checking" | "finishing";
+  result: string;
+  commits: Record<string, string[]>;
+  helperId: string | null;
+  // More prompts than this mean that a new request came during the check.
+  prompts: number;
+  tracked: boolean;
+  told: boolean;
+}
+
+export interface Helper {
+  agentId: string;
+  thread: string;
+  kind: HelperKind;
+  title: string;
+  prompt: string;
+  cwd: string;
+  profile: string;
+  provider: string;
+  state: "queued" | "running" | "done";
+  // Kept until the thread has it, because a delivery can fail.
+  report: { text: string; failure: string | null } | null;
+  queuedAt: number;
+  startedAt?: number;
+  // One idle reading can come before a resumed turn starts.
+  idleSeen: number;
+}
+
+export interface State {
+  threads: Record<string, Thread>;
+  helpers: Record<string, Helper>;
+  // The agents that wait for a usage limit, with the time to continue.
+  paused: Record<string, string>;
+  usage: Record<string, Usage>;
+}
+
+/** The records of the open threads. They survive a restart of the daemon. */
+export class Store {
+  readonly state: State;
+  private readonly file: string;
+
+  constructor(file: string) {
+    this.file = file;
+    const empty: State = { threads: {}, helpers: {}, paused: {}, usage: {} };
+    try {
+      this.state = { ...empty, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
+    } catch (error) {
+      // A damaged file must stop the plugin, or the next save loses all threads.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      this.state = empty;
+    }
+  }
+
+  save(): void {
+    mkdirSync(dirname(this.file), { recursive: true });
+    const temp = `${this.file}.tmp`;
+    writeFileSync(temp, JSON.stringify(this.state, null, 2));
+    renameSync(temp, this.file);
+  }
+
+  threads(): Thread[] {
+    return Object.values(this.state.threads);
+  }
+
+  helpers(thread?: string): Helper[] {
+    const all = Object.values(this.state.helpers);
+    return thread ? all.filter((helper) => helper.thread === thread) : all;
+  }
+
+  usage(thread: string): Usage[] {
+    return Object.values(this.state.usage).filter((usage) => usage.thread === thread);
+  }
+
+  forget(agentId: string): void {
+    delete this.state.threads[agentId];
+    delete this.state.paused[agentId];
+    for (const helper of this.helpers(agentId)) {
+      delete this.state.helpers[helper.agentId];
+      delete this.state.paused[helper.agentId];
+    }
+    for (const [id, usage] of Object.entries(this.state.usage))
+      if (usage.thread === agentId) delete this.state.usage[id];
+    this.save();
+  }
+}
+
+export interface UsageReport {
+  provider: string;
+  model: string | null;
+  totalCostUsd?: number;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+}
+
+/**
+ * Adds the usage of an ended turn. Tokens are for the last turn, and the cost
+ * is the total of the session. A cost that falls means a new session.
+ */
+export function addUsage(state: State, thread: string, agentId: string, report: UsageReport): void {
+  const entry = (state.usage[agentId] ??= {
+    thread,
+    provider: report.provider,
+    model: report.model ?? "unknown",
+    costUsd: 0,
+    lastCostUsd: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    lastTurn: null,
+  });
+  entry.model = report.model ?? entry.model;
+  const reported = report.totalCostUsd;
+  // Claude Code reports a price for a local model, but the model is free.
+  if (reported !== undefined && report.provider !== "local") {
+    entry.costUsd += reported >= entry.lastCostUsd ? reported - entry.lastCostUsd : reported;
+    entry.lastCostUsd = reported;
+  }
+  const input = report.inputTokens ?? 0;
+  const cached = report.cachedInputTokens ?? 0;
+  const output = report.outputTokens ?? 0;
+  const turn = `${input}/${cached}/${output}`;
+  if (input + cached + output > 0 && turn !== entry.lastTurn) {
+    entry.inputTokens += input;
+    entry.cachedInputTokens += cached;
+    entry.outputTokens += output;
+    entry.lastTurn = turn;
+  }
+}

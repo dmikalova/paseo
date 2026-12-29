@@ -1,0 +1,142 @@
+import { defineAgentTool, type AgentToolDefinition } from "@getpaseo/plugin/server";
+import { z } from "zod";
+import { helperKinds, roles, type Role } from "../shared/contracts.ts";
+import type { Engine } from "./engine.ts";
+import type { Repos } from "./repos.ts";
+
+/** The tools of a thread. A research thread cannot change repos or start work. */
+export function threadTools(engine: Engine, repos: Repos, role: Role): AgentToolDefinition[] {
+  const close = defineAgentTool({
+    name: "close_thread",
+    title: "Close this thread",
+    description:
+      "Close this thread when all its work is merged, live and proved. It checks the repos, CI and the open requests first, and says what is left. After it says that the check runs, end your turn.",
+    input: z.object({
+      result: z
+        .string()
+        .min(1)
+        .describe("What changed, how it was proved, and what the reader must know. Markdown."),
+      no_ci: z
+        .array(z.string())
+        .default([])
+        .describe("Repos where no CI workflow applies to the last commit"),
+    }),
+    execute: async ({ result, no_ci }, { agent }) => ({
+      text: await engine.close(agent.id, result, no_ci),
+    }),
+  });
+  const tellParent = defineAgentTool({
+    name: "tell_parent",
+    title: "Tell the parent thread",
+    description:
+      "Send a message to the thread that opened this one. Use it for findings that change the plan of the parent. The close result goes to the parent without this tool.",
+    input: z.object({ message: z.string().min(1) }),
+    async execute({ message }, { agent }) {
+      const thread = engine.thread(agent.id);
+      if (!thread.parentAgentId) return { text: "This thread has no parent.", isError: true };
+      await engine.tell(thread.parentAgentId, `Message from "${thread.title}":\n\n${message}`);
+      return { text: "Sent." };
+    },
+  });
+  if (role === "research") return [close, tellParent];
+
+  return [
+    defineAgentTool({
+      name: "add_repo",
+      title: "Add a repo",
+      description:
+        "Get a git worktree of a repo in this thread's folder. Call it before the first change to a repo. A second call returns the same worktree.",
+      input: z.object({
+        repo: z.string().describe('The repo name, such as "den", or "owner/repo" if it has no clone'),
+      }),
+      async execute({ repo }, { agent }) {
+        const thread = engine.thread(agent.id);
+        const { path, created } = await repos.add(thread.slug, repo);
+        return {
+          text: created
+            ? `Made ${path} from the remote default branch, on the branch thread/${thread.slug}.`
+            : `The worktree is already at ${path}.`,
+        };
+      },
+    }),
+    defineAgentTool({
+      name: "run_helper",
+      title: "Run a helper",
+      description:
+        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question.",
+      input: z.object({
+        kind: z.enum(helperKinds),
+        title: z.string().min(1).describe("A few words"),
+        prompt: z
+          .string()
+          .min(1)
+          .describe("The complete task. The helper sees nothing of this conversation."),
+        repo: z.string().optional().describe("The worktree that the helper starts in"),
+        profile: z
+          .string()
+          .optional()
+          .describe("Another model profile, only if the default model failed or the user asks"),
+      }),
+      async execute(input, { agent }) {
+        const helper = await engine.help(agent.id, input);
+        return {
+          text: `The helper is ${helper.state} on ${helper.profile}. Its report comes as a message.`,
+        };
+      },
+    }),
+    defineAgentTool({
+      name: "open_thread",
+      title: "Open a thread",
+      description:
+        "Open a thread that the user can talk to. Only do it when the user asked for it or picked the item. Its result comes back to you when it closes. item: one piece of work. parent: a project or a milestone. research: one question, on the research model.",
+      input: z.object({
+        title: z.string().min(1).describe("A few words"),
+        request: z
+          .string()
+          .min(1)
+          .describe("What the user wants, with all the context that the new thread needs"),
+        role: z.enum(roles).default("item"),
+        item: z.string().optional().describe("The tracker item, such as T-12"),
+      }),
+      async execute(input, { agent }) {
+        const thread = await engine.open({ ...input, parentAgentId: agent.id });
+        return { text: `Opened the thread "${thread.title}" (${thread.slug}).` };
+      },
+    }),
+    defineAgentTool({
+      name: "list_threads",
+      title: "List the open threads",
+      description: "List all open threads with their items, repos, helpers and cost.",
+      input: z.object({}),
+      execute: (_input, { agent }) => ({
+        structuredContent: engine.list().map((thread) => ({
+          ...thread,
+          relation:
+            thread.agentId === agent.id
+              ? "this thread"
+              : thread.parentAgentId === agent.id
+                ? "child"
+                : "other",
+        })),
+      }),
+    }),
+    defineAgentTool({
+      name: "tell_thread",
+      title: "Tell a thread",
+      description:
+        "Send a message to another open thread, such as a child, or a thread that changes the same repo.",
+      input: z.object({ slug: z.string(), message: z.string().min(1) }),
+      async execute({ slug, message }, { agent }) {
+        const target = engine.list().find((thread) => thread.slug === slug);
+        if (!target) return { text: `There is no open thread "${slug}".`, isError: true };
+        await engine.tell(
+          target.agentId,
+          `Message from the thread "${engine.thread(agent.id).title}":\n\n${message}`,
+        );
+        return { text: "Sent." };
+      },
+    }),
+    tellParent,
+    close,
+  ];
+}

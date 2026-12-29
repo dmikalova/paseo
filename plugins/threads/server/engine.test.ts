@@ -1,0 +1,408 @@
+import { strict as assert } from "node:assert";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { threadSettings } from "../shared/contracts.ts";
+import { nest } from "../shared/nest.ts";
+import { Engine, finalText, type EngineOptions } from "./engine.ts";
+import type { RepoState } from "./repos.ts";
+import { mayClose, threadPrompt } from "./prompts.ts";
+import { addUsage, Store } from "./state.ts";
+
+const PROFILES = [
+  { id: "gemini-flash", provider: "antigravity", model: "gemini" },
+  { id: "sonnet-medium", provider: "claude", model: "sonnet" },
+  { id: "opus-medium", provider: "claude", model: "opus", thinkingOptionId: "medium" },
+  { id: "flint-local", provider: "local", model: "flint" },
+];
+
+interface FakeAgent {
+  options: Record<string, unknown> & { agentId: string; prompt: string };
+  status: string;
+  text: string;
+  sent: string[];
+  background: number;
+  prompts: string[];
+  archived: boolean;
+}
+
+function setup(profiles = PROFILES) {
+  const file = join(mkdtempSync(join(tmpdir(), "threads-engine-")), "threads.json");
+  const agents = new Map<string, FakeAgent>();
+  const archivedWorkspaces: string[] = [];
+  const notes: string[] = [];
+  const tracked: string[] = [];
+  const removed: string[] = [];
+  const world = {
+    states: [] as RepoState[],
+    unsaved: [] as string[],
+    repos: ["alpha"],
+    trackerFails: false,
+    sendFails: false,
+    findings: null as string | null,
+  };
+  let workspaces = 0;
+  const create = async (options: FakeAgent["options"]) => {
+    agents.set(options.agentId, {
+      ...{ options, status: "running", text: "", sent: [], background: 0, archived: false },
+      prompts: ["first", "also fix the docs"],
+    });
+  };
+  const paseo = {
+    config: { get: async () => ({ config: { agentProfiles: profiles } }) },
+    projects: { add: async () => ({ projectId: "threads" }) },
+    workspaces: {
+      create: async () => ({ id: `w${(workspaces += 1)}`, agents: { create } }),
+      ref: () => ({ agents: { create } }),
+      archive: async (id: string) => {
+        archivedWorkspaces.push(id);
+        return { archivedAt: "now" };
+      },
+    },
+    agents: {
+      ref: (id: string) => {
+        const agent = agents.get(id)!;
+        return {
+          provider: "claude",
+          model: "sonnet",
+          lastUsage: { totalCostUsd: 0.5, inputTokens: 10, outputTokens: 5 },
+          get status() {
+            return agent.status;
+          },
+          refresh: async () => ({}),
+          current: () => ({ backgroundWork: { count: agent.background } }),
+          send: async (text: string) => {
+            if (world.sendFails) throw new Error("the daemon is busy");
+            agent.sent.push(text);
+          },
+          archive: async () => void (agent.archived = true),
+          timeline: {
+            refetch: async () => ({
+              entries: [{ item: { type: "assistant_message", text: agent.text } }],
+            }),
+            listPrompts: async () => ({
+              prompts: agent.prompts.map((preview) => ({ preview })),
+            }),
+          },
+        };
+      },
+    },
+  };
+  const options = {
+    paseo,
+    notify: async ({ title }: { title: string }) => void notes.push(title),
+    store: new Store(file),
+    repos: {
+      makeFolder: async (slug: string) => `/threads/${slug}`,
+      folder: (slug: string) => `/threads/${slug}`,
+      taken: () => false,
+      of: () => world.repos,
+      findings: () => world.findings,
+      inspect: async () => world.states,
+      unsaved: async () => world.unsaved,
+      remove: async (slug: string, { scratch }: { scratch: boolean }) =>
+        void removed.push(scratch ? slug : `${slug} but notes`),
+    },
+    tracker: {
+      cost: async (item: string) => void tracked.push(`cost ${item}`),
+      finish: async (item: string) => {
+        if (world.trackerFails) throw new Error("the tracker is down");
+        tracked.push(`done ${item}`);
+      },
+    },
+    settings: async () => threadSettings.schema.parse({}),
+    merge: "push",
+  } as unknown as EngineOptions;
+  const engine = new Engine(options);
+  const finish = async (agentId: string, text: string) => {
+    Object.assign(agents.get(agentId)!, { text, status: "idle" });
+    await engine.turnEnded(agentId, { kind: "completed" });
+  };
+  const running = (thread: string) =>
+    options.store.helpers(thread).filter((helper) => helper.state === "running");
+  return {
+    ...{ engine, agents, world, finish, running, options, file },
+    ...{ archivedWorkspaces, notes, tracked, removed },
+  };
+}
+
+test("each role starts on its model, and a missing profile uses the fallback", async () => {
+  const { engine, agents } = setup();
+  const provider = async (role: "item" | "parent" | "research") => {
+    const { agentId } = await engine.open({ request: `do ${role}`, role });
+    return (agents.get(agentId)!.options.config as { provider: string }).provider;
+  };
+  assert.equal(await provider("item"), "claude/sonnet");
+  assert.equal(await provider("parent"), "claude/opus");
+  assert.equal(await provider("research"), "antigravity/gemini");
+
+  const work = setup(PROFILES.slice(1));
+  const { agentId } = await work.engine.open({ request: "x", role: "research" });
+  const config = work.agents.get(agentId)!.options.config as Record<string, string>;
+  assert.deepEqual([config.provider, config.modeId], ["claude/sonnet", "bypassPermissions"]);
+});
+
+test("one item has one thread, and slugs are unique", async () => {
+  const { engine } = setup();
+  const one = await engine.open({ request: "Fix it!", role: "item", item: "t-1" });
+  await assert.rejects(engine.open({ request: "x", role: "item", item: "T-1" }), /already works/);
+  const two = await engine.open({ request: "Fix it!", role: "item" });
+  assert.deepEqual([one.slug, two.slug], ["fix-it", "fix-it-2"]);
+});
+
+test("local helpers run one at a time across threads, paid helpers do not wait", async () => {
+  const { engine, running, finish, options } = setup();
+  const a = await engine.open({ request: "a", role: "item" });
+  const b = await engine.open({ request: "b", role: "item" });
+  await engine.help(a.agentId, { kind: "build", title: "one", prompt: "p" });
+  await Promise.all([
+    engine.help(b.agentId, { kind: "build", title: "two", prompt: "p" }),
+    engine.help(b.agentId, { kind: "review", title: "three", prompt: "p" }),
+  ]);
+  assert.deepEqual(running(a.agentId).map((h) => h.title), ["one"]);
+  assert.deepEqual(running(b.agentId).map((h) => h.title), ["three"]);
+
+  await finish(running(a.agentId)[0].agentId, "built");
+  assert.deepEqual(running(b.agentId).map((h) => h.title).sort(), ["three", "two"]);
+  assert.equal(options.store.helpers(a.agentId).length, 0);
+});
+
+test("a helper report goes to its thread once", async () => {
+  const { engine, agents, running, finish } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  await engine.help(thread.agentId, { kind: "review", title: "r", prompt: "p", repo: "alpha" });
+  const helper = running(thread.agentId)[0];
+  assert.match(agents.get(helper.agentId)!.options.prompt, /Work in \/threads\/a\/alpha/);
+  assert.equal(agents.get(helper.agentId)!.options.background, true);
+  await finish(helper.agentId, "one bug");
+  await engine.turnEnded(helper.agentId, { kind: "completed" });
+  const sent = agents.get(thread.agentId)!.sent;
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /one bug/);
+  assert.equal(agents.get(helper.agentId)!.archived, true);
+});
+
+test("a usage limit pauses the turn, and a tick after the reset continues it", async () => {
+  const { engine, agents, finish, options } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  await finish(thread.agentId, "You've hit your session limit · resets 3pm (UTC)");
+  const until = new Date(options.store.state.paused[thread.agentId]);
+  await engine.tick(new Date(until.getTime() - 1000));
+  assert.equal(agents.get(thread.agentId)!.sent.length, 0);
+  await engine.tick(new Date(until.getTime() + 1000));
+  assert.match(agents.get(thread.agentId)!.sent[0], /limit is over/);
+});
+
+test("a helper that hits a limit does not report", async () => {
+  const { engine, agents, running, finish } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  await engine.help(thread.agentId, { kind: "check", title: "c", prompt: "p" });
+  await finish(running(thread.agentId)[0].agentId, "5-hour limit reached ∙ resets 3pm");
+  assert.equal(running(thread.agentId).length, 1);
+  assert.equal(agents.get(thread.agentId)!.sent.length, 0);
+});
+
+test("a helper whose end was missed is found after two idle readings", async () => {
+  const { engine, agents, running } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  await engine.help(thread.agentId, { kind: "check", title: "c", prompt: "p" });
+  Object.assign(agents.get(running(thread.agentId)[0].agentId)!, { status: "idle", text: "ok" });
+  await engine.tick();
+  assert.equal(running(thread.agentId).length, 1);
+  await engine.tick();
+  assert.equal(running(thread.agentId).length, 0);
+  assert.match(agents.get(thread.agentId)!.sent[0], /ok/);
+});
+
+test("close refuses while work or a helper is left", async () => {
+  const { engine, world, archivedWorkspaces } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  world.states = [{ repo: "alpha", commits: [], problems: ["2 commits are not pushed"] }];
+  await engine.help(thread.agentId, { kind: "build", title: "b", prompt: "p" });
+  const answer = await engine.close(thread.agentId, "done");
+  assert.match(answer, /alpha: 2 commits are not pushed/);
+  assert.match(answer, /Helper "b" is running/);
+  assert.equal(archivedWorkspaces.length, 0);
+});
+
+test("a clear close check finishes the item, tells the parent and archives", async () => {
+  const t = setup();
+  const parent = await t.engine.open({ request: "own it", role: "parent" });
+  const child = await t.engine.open({
+    ...{ request: "a", role: "item", item: "T-4", parentAgentId: parent.agentId },
+  });
+  t.world.states = [{ repo: "alpha", commits: ["abc"], problems: [] }];
+  assert.match(await t.engine.close(child.agentId, "It works"), /close check now/);
+  assert.match(await t.engine.close(child.agentId, "It works"), /already runs/);
+  await t.finish(child.agentId, "Closing");
+  const helper = t.running(child.agentId)[0];
+  assert.match(t.agents.get(helper.agentId)!.options.prompt, /also fix the docs/);
+  await t.finish(helper.agentId, "All done.\nCLOSE: YES");
+  assert.deepEqual(t.tracked, ["cost T-4", "done T-4"]);
+  assert.deepEqual(t.archivedWorkspaces, [child.workspaceId]);
+  assert.deepEqual(t.removed, ["a"]);
+  assert.match(t.agents.get(parent.agentId)!.sent[0], /T-4.*closed[\s\S]*It works/);
+  assert.deepEqual(t.engine.list().map((thread) => thread.slug), ["own-it"]);
+  assert.deepEqual(t.notes, ["Closed: a"]);
+});
+
+test("a close stops if the check finds work, new work appears or the tracker fails", async () => {
+  const t = setup();
+  const thread = await t.engine.open({ request: "a", role: "item", item: "T-4" });
+  const attempt = async (verdict: string) => {
+    await t.engine.close(thread.agentId, "done");
+    await t.finish(thread.agentId, "Closing");
+    await t.finish(t.running(thread.agentId)[0].agentId, verdict);
+    return t.agents.get(thread.agentId)!.sent.at(-1)!;
+  };
+  assert.match(await attempt("- docs\nCLOSE: NO"), /stays open[\s\S]*docs/);
+  t.world.unsaved = ["alpha: 1 files are not committed"];
+  assert.match(await attempt("CLOSE: YES"), /not saved/);
+  t.world.unsaved = [];
+  t.world.trackerFails = true;
+  assert.match(await attempt("CLOSE: YES"), /tracker is down/);
+  assert.equal(t.archivedWorkspaces.length, 0);
+  assert.equal(t.engine.list()[0].closing, false);
+});
+
+test("the records survive a restart", async () => {
+  const { engine, file } = setup();
+  const thread = await engine.open({ request: "a", role: "item" });
+  assert.equal(new Store(file).state.threads[thread.agentId].slug, "a");
+});
+
+test("only the last clear verdict closes a thread", () => {
+  assert.equal(mayClose("CLOSE: YES"), true);
+  assert.equal(mayClose("fine\n**CLOSE: YES**\n"), true);
+  assert.equal(mayClose("CLOSE: YES\nCLOSE: NO"), false);
+  assert.equal(mayClose("I would say CLOSE: YES or not"), false);
+  assert.equal(mayClose(""), false);
+});
+
+test("the prompt follows the merge policy", () => {
+  const base = { role: "item", folder: "/f", clones: "/c" } as const;
+  assert.match(threadPrompt({ ...base, merge: "push" }), /No person reviews it/);
+  assert.match(threadPrompt({ ...base, merge: "pull_request" }), /do not merge/);
+  assert.doesNotMatch(threadPrompt({ ...base, merge: "pull_request" }), /No person reviews/);
+});
+
+test("the final text starts after the last tool call", () => {
+  const say = (text: string) => ({ type: "assistant_message", text });
+  assert.equal(finalText([say("a"), { type: "tool_call" }, say("b"), say("c")]), "bc");
+  assert.equal(finalText([say("old"), { type: "user_message", text: "hi" }]), "");
+});
+
+test("a session cost is counted once, and a local model is free", () => {
+  const store = new Store(join(tmpdir(), "does-not-exist", "x.json"));
+  const report = { provider: "claude", model: "m", inputTokens: 1, outputTokens: 1 };
+  addUsage(store.state, "t", "a", { ...report, totalCostUsd: 1 });
+  addUsage(store.state, "t", "a", { ...report, totalCostUsd: 3 });
+  addUsage(store.state, "t", "a", { ...report, totalCostUsd: 1 });
+  addUsage(store.state, "t", "b", { ...report, provider: "local", totalCostUsd: 9 });
+  assert.equal(store.usage("t").reduce((sum, usage) => sum + usage.costUsd, 0), 4);
+});
+
+test("nest puts children under open parents", () => {
+  const list = [
+    { agentId: "c", parentAgentId: "p" },
+    { agentId: "p", parentAgentId: null },
+    { agentId: "x", parentAgentId: "gone" },
+  ];
+  assert.deepEqual(
+    nest(list).map(({ thread, depth }) => `${thread.agentId}${depth}`),
+    ["p0", "c1", "x0"],
+  );
+});
+
+async function closing(t: ReturnType<typeof setup>, role: "item" | "research" = "item") {
+  const thread = await t.engine.open({ request: "a", role, item: "T-4" });
+  await t.engine.close(thread.agentId, "done");
+  return thread;
+}
+
+test("a request during the close check keeps the thread open", async () => {
+  const t = setup();
+  const thread = await closing(t);
+  await t.finish(thread.agentId, "Closing");
+  t.agents.get(thread.agentId)!.prompts.push("one more thing");
+  await t.finish(t.running(thread.agentId)[0].agentId, "CLOSE: YES");
+  assert.match(t.agents.get(thread.agentId)!.sent[0], /new message came/);
+  assert.deepEqual([t.archivedWorkspaces, t.tracked], [[], []]);
+});
+
+test("a close waits for the running turn of the thread", async () => {
+  const t = setup();
+  const thread = await closing(t);
+  await t.finish(t.running(thread.agentId)[0].agentId, "CLOSE: YES");
+  assert.equal(t.archivedWorkspaces.length, 0);
+  await t.finish(thread.agentId, "Closing");
+  assert.deepEqual(t.archivedWorkspaces, [thread.workspaceId]);
+});
+
+test("a tick never closes a thread without its check", async () => {
+  const t = setup();
+  const thread = await closing(t);
+  t.agents.get(thread.agentId)!.status = "idle";
+  await t.engine.tick();
+  assert.equal(t.archivedWorkspaces.length, 0);
+  // A restart can lose the helper of the check.
+  for (const helper of t.options.store.helpers())
+    delete t.options.store.state.helpers[helper.agentId];
+  await t.engine.tick();
+  assert.match(t.agents.get(thread.agentId)!.sent[0], /interrupted/);
+  assert.equal(t.engine.list()[0].closing, false);
+});
+
+test("a tick continues a close that stopped, without a second result", async () => {
+  const t = setup();
+  const thread = await closing(t);
+  Object.assign(t.options.store.state.threads[thread.agentId].closing!, {
+    ...{ phase: "finishing", tracked: true },
+  });
+  t.agents.get(thread.agentId)!.status = "idle";
+  await t.engine.tick();
+  assert.deepEqual(t.tracked, []);
+  assert.deepEqual(t.archivedWorkspaces, [thread.workspaceId]);
+});
+
+test("a research close keeps its findings file and sends its text", async () => {
+  const t = setup();
+  t.world.findings = "Use rqbit";
+  const parent = await t.engine.open({ request: "own it", role: "parent" });
+  const thread = await t.engine.open({
+    ...{ request: "clients", role: "research", parentAgentId: parent.agentId },
+  });
+  await t.engine.close(thread.agentId, "You're welcome");
+  await t.finish(thread.agentId, "You're welcome");
+  assert.match(t.agents.get(parent.agentId)!.sent[0], /Use rqbit/);
+  assert.deepEqual(t.removed, ["clients but notes"]);
+});
+
+test("a helper with background commands is not done", async () => {
+  const t = setup();
+  const thread = await t.engine.open({ request: "a", role: "item" });
+  await t.engine.help(thread.agentId, { kind: "check", title: "c", prompt: "p" });
+  const { agentId } = t.running(thread.agentId)[0];
+  t.agents.get(agentId)!.background = 1;
+  await t.finish(agentId, "I wait for the tests");
+  await t.engine.tick();
+  await t.engine.tick();
+  assert.equal(t.agents.get(thread.agentId)!.sent.length, 0);
+  t.agents.get(agentId)!.background = 0;
+  await t.finish(agentId, "The tests pass");
+  assert.match(t.agents.get(thread.agentId)!.sent[0], /tests pass/);
+});
+
+test("a report that fails to arrive is sent again", async () => {
+  const t = setup();
+  const thread = await t.engine.open({ request: "a", role: "item" });
+  await t.engine.help(thread.agentId, { kind: "check", title: "c", prompt: "p" });
+  t.world.sendFails = true;
+  await t.finish(t.running(thread.agentId)[0].agentId, "one bug");
+  assert.equal(new Store(t.file).helpers()[0].report!.text, "one bug");
+  t.world.sendFails = false;
+  await t.engine.tick();
+  assert.match(t.agents.get(thread.agentId)!.sent[0], /one bug/);
+  assert.equal(t.options.store.helpers().length, 0);
+});

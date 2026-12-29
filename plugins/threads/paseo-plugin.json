@@ -1,0 +1,6 @@
+{
+  "id": "threads",
+  "name": "Threads",
+  "description": "Runs one agent for one project or item across many repos, and closes it when the work is live.",
+  "requirements": { "paseo": ">=0.23.0" }
+}

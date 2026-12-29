@@ -1,7 +1,7 @@
 # The Paseo image that den runs: upstream Paseo plus the agent CLIs and the
 # tools that the standard project check needs.
 # renovate: datasource=docker depName=ghcr.io/getpaseo/paseo
-ARG PASEO_VERSION=0.22.4
+ARG PASEO_VERSION=0.23.0
 FROM ghcr.io/getpaseo/paseo:${PASEO_VERSION}
 
 ARG TARGETARCH
@@ -158,9 +158,9 @@ COPY --chmod=0755 usr/local/bin/ /usr/local/bin/
 # into the skills folder of each agent. See the README.
 COPY .agents/skills/ /usr/share/paseo/agents/skills/
 COPY .agents/references/ /usr/share/paseo/agents/references/
-# The workflow plugin. Paseo compiles it in memory, so it stays read-only here.
-# paseo-setup installs it as a directory source. See the README.
-COPY plugins/workflow/ /usr/share/paseo/plugins/workflow/
+# The plugins. Paseo compiles them in memory, so they stay read-only here.
+# paseo-setup installs each one as a directory source. See the README.
+COPY plugins/ /usr/share/paseo/plugins/
 
 # Start as the paseo user, not root. The upstream entrypoint then skips its
 # chown and its drop to paseo. Under rootless podman, root in the container

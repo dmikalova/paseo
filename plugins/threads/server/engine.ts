@@ -1,0 +1,612 @@
+import { randomUUID } from "node:crypto";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type {
+  HelperKind,
+  Role,
+  ThreadSettings,
+  ThreadView,
+  Work,
+} from "../shared/contracts.ts";
+import { limitResume } from "./limits.ts";
+import * as prompts from "./prompts.ts";
+import type { RepoState, Repos } from "./repos.ts";
+import { addUsage, type Closing, type Helper, type Store, type Thread } from "./state.ts";
+import type { Tracker } from "./tracker.ts";
+
+type Paseo = PluginServerContext["paseo"];
+type Notify = PluginServerContext["notifications"]["send"];
+
+export type Outcome =
+  | { kind: "completed" }
+  | { kind: "failed"; error: { message: string } }
+  | { kind: "canceled"; reason?: string };
+
+interface Profile {
+  id: string;
+  provider: string;
+  model: string;
+  thinkingOptionId?: string;
+}
+
+export interface EngineOptions {
+  paseo: Paseo;
+  notify: Notify;
+  store: Store;
+  repos: Repos;
+  tracker: Tracker;
+  settings: () => Promise<ThreadSettings>;
+  merge: prompts.MergePolicy;
+}
+
+export interface OpenThread {
+  request: string;
+  role: Role;
+  title?: string;
+  item?: string;
+  parentAgentId?: string;
+}
+
+// A turn that ended while the plugin was off is found after two idle readings.
+const IDLE_READINGS = 2;
+// A background command that never ends must not hold a slot forever.
+const HELPER_LIMIT_MS = 3 * 60 * 60_000;
+
+/** Opens, helps, pauses and closes the threads. */
+export class Engine {
+  private readonly o: EngineOptions;
+  private readonly chains = new Map<string, Promise<unknown>>();
+  private readonly starting = new Set<string>();
+
+  constructor(options: EngineOptions) {
+    this.o = options;
+  }
+
+  thread(agentId: string): Thread {
+    const thread = this.o.store.state.threads[agentId];
+    if (!thread) throw new Error("This agent is not an open thread");
+    return thread;
+  }
+
+  // ---- Threads --------------------------------------------------------------
+
+  async open(input: OpenThread): Promise<Thread> {
+    const { paseo, repos, store } = this.o;
+    const item = input.item?.toUpperCase() || null;
+    const holder = item && store.threads().find((thread) => thread.item === item);
+    if (holder) throw new Error(`The thread "${holder.title}" already works on ${item}`);
+
+    const title = (input.title?.trim() || input.request.split("\n")[0]).slice(0, 70);
+    const slug = this.freeSlug(title);
+    const folder = await repos.makeFolder(slug);
+    const profile = await this.profile(input.role);
+    const agentId = randomUUID();
+    // Without a shared project, each thread folder becomes a project of its own.
+    const project = await paseo.projects.add(repos.threads);
+    const workspace = await paseo.workspaces.create({
+      title,
+      source: { kind: "directory", path: folder, projectId: project.projectId },
+      metadata: { "threads.slug": slug },
+    });
+    // The record comes first, because the agent can call a tool at once.
+    const thread: Thread = {
+      agentId,
+      workspaceId: workspace.id,
+      slug,
+      title,
+      role: input.role,
+      request: input.request,
+      item,
+      parentAgentId: input.parentAgentId ?? null,
+      startedAt: new Date().toISOString(),
+      closing: null,
+    };
+    store.state.threads[agentId] = thread;
+    store.save();
+    try {
+      await workspace.agents.create({
+        agentId,
+        config: agentConfig(profile),
+        title,
+        prompt: prompts.firstPrompt(thread, folder),
+        labels: { "thread-role": input.role, "thread-slug": slug },
+        metadata: { "threads.parent": input.parentAgentId ?? null },
+      });
+    } catch (error) {
+      store.forget(agentId);
+      await paseo.workspaces.archive(workspace.id, { force: true }).catch(() => {});
+      await repos.remove(slug, { scratch: true });
+      throw error;
+    }
+    return thread;
+  }
+
+  list(): ThreadView[] {
+    const { store, repos } = this.o;
+    return store.threads().map((thread) => ({
+      agentId: thread.agentId,
+      workspaceId: thread.workspaceId,
+      slug: thread.slug,
+      title: thread.title,
+      role: thread.role,
+      item: thread.item,
+      parentAgentId: thread.parentAgentId,
+      startedAt: thread.startedAt,
+      repos: repos.of(thread.slug),
+      helpers: store
+        .helpers(thread.agentId)
+        .map(({ title, kind, state }) => ({ title, kind, state })),
+      pausedUntil: store.state.paused[thread.agentId] ?? null,
+      closing: thread.closing !== null,
+      costUsd: store.usage(thread.agentId).reduce((sum, usage) => sum + usage.costUsd, 0),
+    }));
+  }
+
+  /** Sends a message to an open thread without an interruption of its turn. */
+  async tell(agentId: string, text: string): Promise<void> {
+    await this.o.paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue" });
+  }
+
+  // ---- Close ----------------------------------------------------------------
+
+  /** Checks the repos, and then starts the check for work that is left. */
+  close(agentId: string, result: string, noCi: string[] = []): Promise<string> {
+    return this.exclusive(agentId, async () => {
+      const thread = this.thread(agentId);
+      const { store, repos } = this.o;
+      if (thread.closing) return "The close check already runs. Its result comes as a message.";
+      const states = await repos.inspect(thread.slug, noCi);
+      const left = [
+        ...store.helpers(agentId).map((helper) => `Helper "${helper.title}" is ${helper.state}`),
+        ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
+      ];
+      if (left.length > 0)
+        return `The thread stays open. This is left:\n${left.map((line) => `- ${line}`).join("\n")}`;
+
+      const asks = await this.prompts(agentId);
+      const closing: Closing = {
+        phase: "checking",
+        result,
+        commits: commitMap(states),
+        helperId: null,
+        prompts: asks.length,
+        tracked: false,
+        told: false,
+      };
+      if (thread.role === "research") {
+        const findings = repos.findings(thread.slug);
+        if (findings) closing.result = `${findings}\n\n---\n\n${result}`;
+        closing.phase = "finishing";
+        thread.closing = closing;
+        store.save();
+        void this.finish(agentId);
+        return "The thread closes when this turn ends.";
+      }
+      const prompt = prompts.closeCheckPrompt({
+        thread,
+        result,
+        asks: asks.slice(1).slice(-60),
+        commits: closing.commits,
+      });
+      try {
+        await this.help(agentId, { kind: "check", title: "Close check", prompt }, (helper) => {
+          thread.closing = { ...closing, helperId: helper.agentId };
+        });
+      } catch (error) {
+        this.reopen(thread);
+        throw error;
+      }
+      return "The repos and CI are good. The close check now looks for work that is left. End your turn. If all is done, the thread closes. If not, you get a message.";
+    });
+  }
+
+  async closeWithLastAnswer(agentId: string): Promise<string> {
+    return this.close(agentId, (await this.lastText(agentId)) || "No findings");
+  }
+
+  private async prompts(agentId: string): Promise<string[]> {
+    const listed = await this.o.paseo.agents.ref(agentId).timeline.listPrompts();
+    return listed.prompts.map((prompt) => prompt.preview);
+  }
+
+  private reopen(thread: Thread): void {
+    thread.closing = null;
+    this.o.store.save();
+  }
+
+  private async stayOpen(thread: Thread, reason: string): Promise<void> {
+    this.reopen(thread);
+    await this.tell(thread.agentId, `The thread stays open. ${reason}`);
+  }
+
+  private async afterCloseCheck(thread: Thread, report: string, failed: boolean): Promise<void> {
+    if (failed || !prompts.mayClose(report))
+      return this.stayOpen(
+        thread,
+        `The close check says:\n\n${report || "The check failed. Try again."}\n\nDo what is left, or ask the user. Then close again.`,
+      );
+    thread.closing!.phase = "finishing";
+    this.o.store.save();
+    await this.finish(thread.agentId);
+  }
+
+  // Each step can fail or stop with the daemon. The next tick then continues it.
+  private finish(agentId: string): Promise<void> {
+    return this.exclusive(`finish:${agentId}`, async () => {
+      const { store, repos, tracker, paseo, notify } = this.o;
+      const thread = store.state.threads[agentId];
+      const closing = thread?.closing;
+      if (!thread || closing?.phase !== "finishing") return;
+      const agent = paseo.agents.ref(agentId);
+      await agent.refresh();
+      // The turn that asked for the close, or a new request, still runs.
+      if (agent.status === "running" || agent.status === "initializing") return;
+      if ((await this.prompts(agentId)).length > closing.prompts)
+        return this.stayOpen(
+          thread,
+          "A new message came during the close check. Handle it, and then close again.",
+        );
+      // The work can have changed while the check ran.
+      const unsaved = await repos.unsaved(thread.slug);
+      if (unsaved.length > 0)
+        return this.stayOpen(thread, `New work is not saved: ${unsaved.join("; ")}`);
+      if (thread.item && !closing.tracked) {
+        try {
+          await tracker.cost(thread.item, thread.slug, store.usage(agentId));
+          await tracker.finish(thread.item, closing.result, closing.commits);
+        } catch (error) {
+          return this.stayOpen(thread, message(error));
+        }
+        closing.tracked = true;
+        store.save();
+      }
+      const parent = store.state.threads[thread.parentAgentId ?? ""];
+      if (parent && !closing.told) {
+        await this.tell(
+          parent.agentId,
+          `The thread "${thread.title}"${thread.item ? ` (${thread.item})` : ""} closed. Its result:\n\n${closing.result}`,
+        );
+        closing.told = true;
+        store.save();
+      }
+      const archived = await paseo.workspaces.archive(thread.workspaceId, { force: true });
+      if (!archived.archivedAt)
+        throw new Error(`Archive of ${thread.slug} failed: ${archived.error}`);
+      // The findings of a research thread can be the only copy.
+      await repos.remove(thread.slug, { scratch: thread.role !== "research" });
+      store.forget(agentId);
+      await notify({
+        title: `Closed: ${thread.title}`,
+        body: prompts.clip(closing.result, 300) || "Done",
+      });
+    }).catch((error) => console.error(`[threads] close of ${agentId} waits:`, message(error)));
+  }
+
+  /** The user can archive a thread in the app. This says what they would lose. */
+  async archiveWarnings(workspaceId: string): Promise<string[]> {
+    const thread = this.byWorkspace(workspaceId);
+    return thread ? this.o.repos.unsaved(thread.slug) : [];
+  }
+
+  /** Cleans up after an archive in the app. Unsaved work stays on the disk. */
+  async archived(workspaceId: string): Promise<void> {
+    const thread = this.byWorkspace(workspaceId);
+    // A normal close does its own cleanup.
+    if (!thread || thread.closing?.phase === "finishing") return;
+    for (const helper of this.o.store.helpers(thread.agentId))
+      if (helper.state === "running")
+        await this.o.paseo.agents.ref(helper.agentId).archive().catch(() => {});
+    this.o.store.forget(thread.agentId);
+    await this.o.repos.remove(thread.slug, { scratch: false });
+    await this.dispatch();
+  }
+
+  // ---- Helpers --------------------------------------------------------------
+
+  /** Queues a background agent. Its report comes to the thread as a message. */
+  async help(
+    threadId: string,
+    input: { kind: HelperKind; title: string; prompt: string; repo?: string; profile?: string },
+    beforeStart?: (helper: Helper) => void,
+  ): Promise<Helper> {
+    const thread = this.thread(threadId);
+    const { store, repos } = this.o;
+    if (input.repo && !repos.of(thread.slug).includes(input.repo))
+      throw new Error(`This thread has no worktree of "${input.repo}". Call add_repo first.`);
+    const profile = await this.profile(input.kind, input.profile);
+    const folder = repos.folder(thread.slug);
+    const helper: Helper = {
+      agentId: randomUUID(),
+      thread: threadId,
+      kind: input.kind,
+      title: input.title.slice(0, 70),
+      prompt: prompts.helperPrompt(input.kind, input.prompt),
+      cwd: input.repo ? `${folder}/${input.repo}` : folder,
+      profile: profile.id,
+      provider: profile.provider,
+      state: "queued",
+      queuedAt: Date.now(),
+      idleSeen: 0,
+      report: null,
+    };
+    store.state.helpers[helper.agentId] = helper;
+    beforeStart?.(helper);
+    store.save();
+    await this.dispatch();
+    return helper;
+  }
+
+  /** Starts the queued helpers that have room, the oldest first. */
+  async dispatch(): Promise<void> {
+    const { store } = this.o;
+    const settings = await this.o.settings();
+    const now = Date.now();
+    const lane = (helper: Helper) => (helper.provider === "local" ? "local" : "paid");
+    const room = { local: settings.localHelpers, paid: settings.paidHelpers };
+    for (const helper of store.helpers()) if (helper.state === "running") room[lane(helper)] -= 1;
+    const queued = store
+      .helpers()
+      .filter((helper) => helper.state === "queued" && !this.starting.has(helper.agentId))
+      .filter((helper) => !(Date.parse(store.state.paused[helper.agentId] ?? "") > now))
+      .sort((a, b) => a.queuedAt - b.queuedAt);
+    const starts: Promise<void>[] = [];
+    for (const helper of queued) {
+      if (room[lane(helper)] <= 0) continue;
+      room[lane(helper)] -= 1;
+      // The slot is taken before the first await, so no other pass takes it too.
+      helper.state = "running";
+      helper.startedAt = now;
+      this.starting.add(helper.agentId);
+      starts.push(this.start(helper).finally(() => this.starting.delete(helper.agentId)));
+    }
+    store.save();
+    await Promise.all(starts);
+  }
+
+  private async start(helper: Helper): Promise<void> {
+    const thread = this.o.store.state.threads[helper.thread];
+    if (!thread) return;
+    try {
+      const profile = await this.profile(helper.kind, helper.profile);
+      await this.o.paseo.workspaces.ref(thread.workspaceId).agents.create({
+        agentId: helper.agentId,
+        config: agentConfig(profile),
+        title: helper.title,
+        prompt: `Work in ${helper.cwd}.\n\n${helper.prompt}`,
+        parent: helper.thread,
+        background: true,
+        labels: { "thread-helper": helper.kind },
+      });
+    } catch (error) {
+      await this.helperDone(helper, "", message(error));
+    }
+  }
+
+  private async helperDone(helper: Helper, text: string, failure: string | null): Promise<void> {
+    if (helper.state === "done") return;
+    helper.state = "done";
+    helper.report = { text, failure };
+    delete this.o.store.state.paused[helper.agentId];
+    this.o.store.save();
+    await this.deliver(helper);
+    await this.dispatch();
+  }
+
+  // The record goes only after the thread has the report.
+  private deliver(helper: Helper): Promise<void> {
+    return this.exclusive(`report:${helper.agentId}`, async () => {
+      const { store, paseo } = this.o;
+      const thread = store.state.threads[helper.thread];
+      if (!store.state.helpers[helper.agentId] || !helper.report) return;
+      const { text, failure } = helper.report;
+      if (thread?.closing?.helperId === helper.agentId)
+        await this.afterCloseCheck(thread, text || (failure ?? ""), failure !== null);
+      else if (thread)
+        await this.tell(thread.agentId, prompts.helperReport(helper, text, failure));
+      delete store.state.helpers[helper.agentId];
+      store.save();
+      await paseo.agents
+        .ref(helper.agentId)
+        .archive()
+        .catch(() => {});
+    }).catch((error) => console.error("[threads] report waits:", message(error)));
+  }
+
+  // ---- Turns, limits and restarts -------------------------------------------
+
+  /** Handles the end of a turn of a thread or a helper. Ignores other agents. */
+  turnEnded(agentId: string, outcome: Outcome): Promise<void> {
+    const { store } = this.o;
+    const helper = store.state.helpers[agentId];
+    const thread = store.state.threads[agentId];
+    if (!helper && !thread) return Promise.resolve();
+    return this.exclusive(`turn:${agentId}`, async () => {
+      await this.recordUsage(thread?.agentId ?? helper.thread, agentId);
+      const text = await this.lastText(agentId);
+      const until = this.limit(text, outcome, helper?.provider);
+      if (until) {
+        store.state.paused[agentId] = until.toISOString();
+        store.save();
+        return;
+      }
+      if (store.state.paused[agentId]) {
+        delete store.state.paused[agentId];
+        store.save();
+      }
+      if (thread) return this.finish(agentId);
+      // Claude Code starts a new turn when its background commands end.
+      if (outcome.kind === "completed" && (await this.busy(agentId))) return;
+      const failure =
+        outcome.kind === "failed"
+          ? outcome.error.message
+          : outcome.kind === "canceled"
+            ? "It was stopped"
+            : null;
+      await this.helperDone(helper, text, failure);
+    });
+  }
+
+  /** Continues what waited for a limit, and finds helpers whose end was missed. */
+  async tick(now = new Date()): Promise<void> {
+    const { store, paseo } = this.o;
+    for (const [agentId, until] of Object.entries(store.state.paused)) {
+      if (Date.parse(until) > now.getTime()) continue;
+      delete store.state.paused[agentId];
+      const waiting = store.state.helpers[agentId];
+      // The time in the pause does not count against the limit of a helper.
+      if (waiting) waiting.startedAt = now.getTime();
+      store.save();
+      try {
+        await this.tell(agentId, prompts.LIMIT_PROMPT);
+      } catch (error) {
+        console.error("[threads] resume failed:", error);
+        store.state.paused[agentId] = new Date(now.getTime() + 5 * 60_000).toISOString();
+        store.save();
+      }
+    }
+    for (const helper of store.helpers()) {
+      if (helper.state === "done") {
+        await this.deliver(helper);
+        continue;
+      }
+      if (helper.state !== "running" || this.starting.has(helper.agentId)) continue;
+      if (store.state.paused[helper.agentId]) continue;
+      const found = await paseo.agents
+        .ref(helper.agentId)
+        .refresh()
+        .catch(() => null);
+      const expired = now.getTime() - (helper.startedAt ?? helper.queuedAt) > HELPER_LIMIT_MS;
+      const active = found && (await this.busy(helper.agentId));
+      helper.idleSeen = active && !expired ? 0 : helper.idleSeen + 1;
+      if (helper.idleSeen < IDLE_READINGS) continue;
+      const text = found ? await this.lastText(helper.agentId) : "";
+      await this.helperDone(helper, text, text ? null : "It ended without a report");
+    }
+    for (const thread of store.threads()) {
+      if (!thread.closing) continue;
+      if (thread.closing.phase === "finishing") await this.finish(thread.agentId);
+      else if (!store.state.helpers[thread.closing.helperId ?? ""])
+        await this.stayOpen(thread, "The close check was interrupted. Close again.");
+    }
+    await this.dispatch();
+  }
+
+  private async busy(agentId: string): Promise<boolean> {
+    const agent = this.o.paseo.agents.ref(agentId);
+    await agent.refresh();
+    const work = agent.current()?.backgroundWork;
+    return (
+      agent.status === "running" ||
+      agent.status === "initializing" ||
+      (work?.runningCount ?? work?.count ?? 0) > 0
+    );
+  }
+
+  private limit(text: string, outcome: Outcome, provider?: string): Date | null {
+    if (outcome.kind === "canceled" || provider === "local") return null;
+    const now = new Date();
+    const failure = outcome.kind === "failed" ? limitResume(outcome.error.message, now) : null;
+    return failure ?? limitResume(text, now);
+  }
+
+  private async recordUsage(threadId: string, agentId: string): Promise<void> {
+    const { store, paseo } = this.o;
+    try {
+      const agent = paseo.agents.ref(agentId);
+      await agent.refresh();
+      if (!agent.provider || !agent.lastUsage) return;
+      addUsage(store.state, threadId, agentId, {
+        provider: agent.provider,
+        model: agent.model,
+        ...agent.lastUsage,
+      });
+      store.save();
+    } catch (error) {
+      console.error("[threads] usage read failed:", error);
+    }
+  }
+
+  private async lastText(agentId: string): Promise<string> {
+    const page = await this.o.paseo.agents
+      .ref(agentId)
+      .timeline.refetch({ direction: "tail", limit: 60 });
+    const entries = page.entries as { item: { type: string; text?: unknown } }[];
+    return finalText(entries.map((entry) => entry.item));
+  }
+
+  // ---- Parts ----------------------------------------------------------------
+
+  private byWorkspace(workspaceId: string): Thread | undefined {
+    return this.o.store.threads().find((thread) => thread.workspaceId === workspaceId);
+  }
+
+  private freeSlug(title: string): string {
+    const base =
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 40)
+        .replace(/^-+|-+$/g, "") || "thread";
+    const used = new Set(this.o.store.threads().map((thread) => thread.slug));
+    let slug = base;
+    for (let n = 2; used.has(slug) || this.o.repos.taken(slug); n += 1) slug = `${base}-${n}`;
+    return slug;
+  }
+
+  // An instance keeps only the profiles of the providers that it has.
+  private async profile(work: Work, wanted?: string): Promise<Profile> {
+    const settings = await this.o.settings();
+    const { config } = await this.o.paseo.config.get();
+    const profiles = config.agentProfiles ?? [];
+    const find = (id: string) => profiles.find((profile) => profile.id === id && profile.model);
+    if (wanted && !find(wanted))
+      throw new Error(
+        `There is no profile "${wanted}". Use one of: ${profiles.map((p) => p.id).join(", ")}`,
+      );
+    const found = find(wanted ?? settings.models[work]) ?? find(settings.fallback);
+    if (!found?.model)
+      throw new Error(`No agent profile "${settings.models[work]}" or "${settings.fallback}"`);
+    return {
+      id: found.id,
+      provider: found.provider,
+      model: found.model,
+      thinkingOptionId: found.thinkingOptionId,
+    };
+  }
+
+  private exclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.chains.get(key) ?? Promise.resolve()).then(work, work);
+    this.chains.set(
+      key,
+      next.catch(() => {}),
+    );
+    return next;
+  }
+}
+
+// The agents run in a container and in worktrees, so tools need no approval.
+function agentConfig(profile: Profile) {
+  return {
+    provider: `${profile.provider}/${profile.model}`,
+    // Antigravity has other modes, and its default already has full access.
+    ...(profile.provider === "antigravity" ? {} : { modeId: "bypassPermissions" }),
+    ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}),
+  };
+}
+
+function commitMap(states: RepoState[]): Record<string, string[]> {
+  return Object.fromEntries(states.map(({ repo, commits }) => [repo, commits]));
+}
+
+/** Joins the text that the agent wrote after its last tool call. */
+export function finalText(items: { type: string; text?: unknown }[]): string {
+  const parts: string[] = [];
+  for (const item of items.toReversed()) {
+    if (item.type === "assistant_message") parts.unshift(String(item.text ?? ""));
+    else if (parts.length > 0 || item.type === "user_message") break;
+  }
+  return parts.join("").trim();
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -117,6 +117,11 @@ if (process.env.PASEO_SETUP_LOCAL_URL && localModels.length > 0) {
       ANTHROPIC_DEFAULT_SONNET_MODEL: first,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: first,
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: process.env.PASEO_SETUP_LOCAL_CONTEXT || "32768",
+      // The model server answers one request at a time, so a request can wait
+      // behind another for longer than the defaults of Claude Code allow.
+      API_TIMEOUT_MS: "3600000",
+      API_FORCE_IDLE_TIMEOUT: "0",
+      CLAUDE_STREAM_IDLE_TIMEOUT_MS: "3600000",
     },
     // A local server has no server-side tools.
     disallowedTools: ["WebSearch", "WebFetch"],
@@ -161,15 +166,17 @@ config.daemon.browserTools = { ...config.daemon.browserTools, enabled: false };
 // only one tool writes to ~/.claude/skills and ~/.agents/skills.
 config.agents.skills = { ...config.agents.skills, selection: { mode: "custom", skills: [] } };
 
-// The workflow plugin from the image. The daemon compiles it at each start,
-// so an image update brings the new code. Other plugins are kept.
+// An agent that runs when the container stops continues after the start.
+config.agents.resumeOnStartup = true;
+config.agents.resumePrompt =
+  "Paseo restarted during your turn. Check the state of your repos, helpers, CI and deploys first, because they can have changed. Then continue where you stopped.";
+
+// The plugins from the image. The daemon compiles them at each start, so an
+// image update brings the new code. Other plugins are kept.
 config.pluginsEnabled = true;
 config.plugins ??= {};
-config.plugins.workflow = {
-  source: "directory",
-  path: "/usr/share/paseo/plugins/workflow",
-  enabled: true,
-};
+for (const id of ["workflow", "threads"])
+  config.plugins[id] = { source: "directory", path: `/usr/share/paseo/plugins/${id}`, enabled: true };
 
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
 JS

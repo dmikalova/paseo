@@ -1,6 +1,6 @@
 # paseo
 
-The [Paseo](https://paseo.sh) image that den runs, with the workflow plugin, the agent profiles and the shared skills.
+The [Paseo](https://paseo.sh) image that den runs, with the threads and workflow plugins, the agent profiles and the shared skills.
 
 ## Image
 
@@ -70,7 +70,7 @@ The image owns the values of the **Agents** tab in the Paseo settings. `paseo-se
 
 ### Agent skills
 
-The image has the skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). `paseo-setup` links each skill into `~/.agents/skills`, `~/.claude/skills` and `~/.gemini/config/skills` at each start. It removes the links to skills that the image no longer has. A skill that the user adds to these folders stays. The skills cite `../../references/`, so each folder also gets a `references` link. The system prompt tells each agent to start with the `using-agent-skills` skill.
+The image has the skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). `paseo-setup` links each skill into `~/.agents/skills`, `~/.claude/skills` and `~/.gemini/config/skills` at each start. It removes the links to skills that the image no longer has. A skill that the user adds to these folders stays. This repo adds two skills of its own: `grilling`, for the questions before a task, and `tracker`, for the `tasks` command. The skills cite `../../references/`, so each folder also gets a `references` link. The system prompt tells each agent to start with the `using-agent-skills` skill.
 
 The skills are in `.agents/skills`, and `skills-lock.json` records their hashes. The `.claude/skills` links let agents that work on this repo use them too. To update the skills, run this command and commit the changes:
 
@@ -86,6 +86,58 @@ Claude Code asks to trust each folder, and it keeps the answer per path in `~/.c
 
 - `paseo-setup` trusts each repo in `/workspace` when it clones the repo or finds it.
 - A worktree setup hook in `paseo.json` trusts each new worktree: `{"worktree": {"setup": "paseo-trust \"$PASEO_WORKTREE_PATH\""}}`. Paseo reads `paseo.json` from each project, so a repo needs this hook in its own `paseo.json`. This repo has it.
+
+## Threads plugin
+
+[`plugins/threads`](plugins/threads) is a Paseo plugin. A thread is one agent that takes one piece of work to the end, across as many repos as it needs. Open the **Threads** screen from the sidebar or from the Command Center (⌘K, "thread"). The design is in [`docs/plans/threads.md`](docs/plans/threads.md).
+
+There are three kinds of threads:
+
+| Kind | Use | Default profile |
+| --- | --- | --- |
+| Work | One piece of work or one tracker item. | `sonnet-medium` |
+| Project | Owns a project or a milestone. It proposes what is next, and it opens a work thread for the item that you pick. | `opus-medium` |
+| Research | One question. The result goes to the thread that asked. | `gemini-flash` |
+
+Settings → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
+
+### Thread tools
+
+| Tool | What it does |
+| --- | --- |
+| `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
+| `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `open_thread`, `list_threads`, `tell_thread`, `tell_parent` | Work with other threads. |
+| `close_thread` | Runs the close check. |
+
+A thread folder is `~/.paseo/worktrees/threads/<slug>`. It starts empty. The clones in `/workspace` are shared, and threads only read them. A worktree uses the git history of the clone, so it is not a second copy.
+
+One local helper runs at a time on the instance, because the model server answers one request at a time. The other local helpers wait in a queue.
+
+### Close a thread
+
+The agent closes the thread when the work is live, or you type `/close-thread`. The plugin checks these points in order:
+
+1. No helper runs.
+2. No worktree has uncommitted, unpushed or stashed work, and all commits are on the default branch.
+3. CI is green for the last commit of each repo.
+4. A `check` helper compares your requests with the result and finds nothing left.
+
+If all points pass, the plugin writes the result, the commits and the cost to the tracker item, sets the item to done, removes the worktrees and archives the workspace. If one point fails, the thread stays open and gets the list of what is left.
+
+If you archive the workspace in the app instead, Paseo warns you about unsaved work. A worktree with unsaved work stays on the disk.
+
+### Limits and restarts
+
+If a usage limit stops a turn, the plugin continues it after the limit resets. If the container restarts, Paseo continues the turns that ran (`agents.resumeOnStartup`). The plugin keeps its records in `~/.paseo/plugin-data/threads/threads.json`.
+
+### Thread variables
+
+| Variable | Meaning |
+| --- | --- |
+| `PASEO_THREADS_MERGE` | `push`: the thread pushes to the default branch after its review and checks. Any other value: the thread opens a pull request, and a person merges it. |
+| `PASEO_THREADS_CLONES` | The folder of the shared clones. The default is `/workspace`. |
+| `TASKS_TOKEN` | The agent token of the tracker. The `tasks` command reads it. |
 
 ## Workflow plugin
 
@@ -182,7 +234,7 @@ The plugin keeps its tasks in `~/.paseo/workflow/tasks.json`. After a restart, t
 ### Develop
 
 ```sh
-cd plugins/workflow
+cd plugins/workflow # or plugins/threads
 npm install
 npm run typecheck
 npm test
