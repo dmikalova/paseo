@@ -6,3 +6,4 @@
 - A thread has a merge policy in its instructions. Follow it. Without one, do not push to main: open a PR with a conventional-commit title.
 - In a squash-merge body, wrap each line at 100 characters or less, or use an empty body.
 - If the repo builds a container image, build the image and make sure that it passes before you ask for a review.
+- If `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` is set, `gcloud` and `bq` can read the logs, metrics, Cloud Run services, DNS records and costs (dataset `billing_export`). They cannot change anything. If you need more access, ask the user. Logs contain the IPs of visitors: do not copy them into commits, PRs or the tracker.

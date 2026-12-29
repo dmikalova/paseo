@@ -35,6 +35,8 @@ ARG OPENTOFU_VERSION=1.13.13
 ARG TERRAMATE_VERSION=0.17.4
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=3.13.3
+# renovate: datasource=docker depName=google/cloud-sdk
+ARG GCLOUD_VERSION=596.0.2
 
 USER root
 
@@ -124,13 +126,27 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji; \
     rm -rf /var/lib/apt/lists/*
 
+# gcloud and bq, to read logs, metrics and costs. apt checks the signature of
+# the repository.
+RUN set -eux; \
+    curl -fsSL -o /usr/share/keyrings/cloud.google.asc https://packages.cloud.google.com/apt/doc/apt-key.gpg; \
+    echo "deb [signed-by=/usr/share/keyrings/cloud.google.asc] https://packages.cloud.google.com/apt cloud-sdk main" \
+      >/etc/apt/sources.list.d/google-cloud-sdk.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends "google-cloud-cli=${GCLOUD_VERSION}-0"; \
+    rm -rf /var/lib/apt/lists/*; \
+    gcloud version
+
 # paseo-setup installs the Antigravity CLI in ~/.local/bin.
 ENV PATH=/usr/local/go/bin:/home/paseo/go/bin:/home/paseo/.local/bin:${PATH}
 
 # The root filesystem is read-only on den. Renovate updates the CLIs in the
 # image, so these CLIs must not try to update themselves. The Antigravity CLI
 # is in the home, and it updates itself.
-ENV DISABLE_AUTOUPDATER=1
+ENV DISABLE_AUTOUPDATER=1 \
+    CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=1 \
+    CLOUDSDK_CORE_DISABLE_PROMPTS=1 \
+    CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=1
 
 # Claude Code loads the schema of an MCP tool only when it needs the tool.
 # This forces tool search on, also for the local model server.

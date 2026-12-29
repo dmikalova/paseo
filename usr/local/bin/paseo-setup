@@ -63,6 +63,25 @@ write_credit_key() {
   (umask 077 && printf '%s' "$PASEO_SETUP_ANTHROPIC_API_KEY" >"${dir}/anthropic-key")
 }
 
+# Only gcloud and bq get the key. GOOGLE_APPLICATION_CREDENTIALS would also
+# change the login of other tools, such as agy and tofu.
+setup_gcloud() {
+  local dir=/tmp/paseo-secrets file=/tmp/paseo-secrets/gcp-key.json project
+  mkdir -p "$dir"
+  chmod 0700 "$dir"
+  rm -f "$file"
+  [[ -n "${PASEO_SETUP_GCP_KEY:-}" ]] || return 0
+  (umask 077 && printf '%s' "$PASEO_SETUP_GCP_KEY" >"$file")
+  unset PASEO_SETUP_GCP_KEY
+  if ! project="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$file" 2>/dev/null)"; then
+    rm -f "$file"
+    log "the gcloud key is not valid JSON"
+    return 0
+  fi
+  export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$file" CLOUDSDK_CORE_PROJECT="$project"
+  log "gcloud set to ${project}"
+}
+
 setup_providers() {
   [[ -n "${PASEO_SETUP_PROVIDERS:-}" || -n "${PASEO_SETUP_LOCAL_URL:-}" ]] || return 0
 
@@ -380,6 +399,7 @@ setup_static_mcp() {
 }
 
 setup_signing
+setup_gcloud
 setup_providers
 setup_skills || log "skills setup failed"
 setup_mcp || log "mcp setup failed"
