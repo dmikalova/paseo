@@ -96,7 +96,10 @@ function researchRules(folder: string): string {
 }
 
 /** The first message of a thread. */
-export function firstPrompt(thread: Pick<Thread, "request" | "item" | "role">, folder: string): string {
+export function firstPrompt(
+  thread: Pick<Thread, "request" | "item" | "role">,
+  folder: string,
+): string {
   const parts = [thread.request];
   if (thread.item)
     parts.push(`This is tracker item ${thread.item}. Read it with \`tasks show ${thread.item}\`.`);

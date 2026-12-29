@@ -168,9 +168,7 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
       <StartForm styles={styles} onStarted={open} />
       <Text style={styles.heading}>Open threads</Text>
       {error ? <Text style={styles.text}>The list did not load: {error.message}</Text> : null}
-      {!error && threads.length === 0 ? (
-        <Text style={styles.muted}>No thread is open.</Text>
-      ) : null}
+      {!error && threads.length === 0 ? <Text style={styles.muted}>No thread is open.</Text> : null}
       {nest(threads).map(({ thread, depth }) => (
         <Pressable
           key={thread.agentId}

@@ -47,7 +47,9 @@ export function threadTools(engine: Engine, repos: Repos, role: Role): AgentTool
       description:
         "Get a git worktree of a repo in this thread's folder. Call it before the first change to a repo. A second call returns the same worktree.",
       input: z.object({
-        repo: z.string().describe('The repo name, such as "den", or "owner/repo" if it has no clone'),
+        repo: z
+          .string()
+          .describe('The repo name, such as "den", or "owner/repo" if it has no clone'),
       }),
       async execute({ repo }, { agent }) {
         const thread = engine.thread(agent.id);

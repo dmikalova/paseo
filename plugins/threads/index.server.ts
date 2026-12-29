@@ -19,8 +19,7 @@ import {
 const TICK_MS = 60_000;
 
 // An unknown value gets the policy that lets a person decide.
-const merge: MergePolicy =
-  process.env.PASEO_THREADS_MERGE === "push" ? "push" : "pull_request";
+const merge: MergePolicy = process.env.PASEO_THREADS_MERGE === "push" ? "push" : "pull_request";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(threadSettings);

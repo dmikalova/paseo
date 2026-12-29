@@ -160,11 +160,22 @@ test("local helpers run one at a time across threads, paid helpers do not wait",
     engine.help(b.agentId, { kind: "build", title: "two", prompt: "p" }),
     engine.help(b.agentId, { kind: "review", title: "three", prompt: "p" }),
   ]);
-  assert.deepEqual(running(a.agentId).map((h) => h.title), ["one"]);
-  assert.deepEqual(running(b.agentId).map((h) => h.title), ["three"]);
+  assert.deepEqual(
+    running(a.agentId).map((h) => h.title),
+    ["one"],
+  );
+  assert.deepEqual(
+    running(b.agentId).map((h) => h.title),
+    ["three"],
+  );
 
   await finish(running(a.agentId)[0].agentId, "built");
-  assert.deepEqual(running(b.agentId).map((h) => h.title).sort(), ["three", "two"]);
+  assert.deepEqual(
+    running(b.agentId)
+      .map((h) => h.title)
+      .sort(),
+    ["three", "two"],
+  );
   assert.equal(options.store.helpers(a.agentId).length, 0);
 });
 
@@ -243,7 +254,10 @@ test("a clear close check finishes the item, tells the parent and archives", asy
   assert.deepEqual(t.archivedWorkspaces, [child.workspaceId]);
   assert.deepEqual(t.removed, ["a"]);
   assert.match(t.agents.get(parent.agentId)!.sent[0], /T-4.*closed[\s\S]*It works/);
-  assert.deepEqual(t.engine.list().map((thread) => thread.slug), ["own-it"]);
+  assert.deepEqual(
+    t.engine.list().map((thread) => thread.slug),
+    ["own-it"],
+  );
   assert.deepEqual(t.notes, ["Closed: a"]);
 });
 
@@ -300,7 +314,10 @@ test("a session cost is counted once, and a local model is free", () => {
   addUsage(store.state, "t", "a", { ...report, totalCostUsd: 3 });
   addUsage(store.state, "t", "a", { ...report, totalCostUsd: 1 });
   addUsage(store.state, "t", "b", { ...report, provider: "local", totalCostUsd: 9 });
-  assert.equal(store.usage("t").reduce((sum, usage) => sum + usage.costUsd, 0), 4);
+  assert.equal(
+    store.usage("t").reduce((sum, usage) => sum + usage.costUsd, 0),
+    4,
+  );
 });
 
 test("nest puts children under open parents", () => {

@@ -100,11 +100,25 @@ export class Repos {
       );
       if (exists.code === 0) {
         await this.git(clone, "worktree", "add", path, branch);
-        const start = await this.git(path, "merge-base", "HEAD", `origin/${await this.base(clone)}`);
+        const start = await this.git(
+          path,
+          "merge-base",
+          "HEAD",
+          `origin/${await this.base(clone)}`,
+        );
         await this.git(clone, "update-ref", startRef(slug), start);
       } else {
         const base = await this.base(clone);
-        await this.git(clone, "worktree", "add", "--no-track", "-b", branch, path, `origin/${base}`);
+        await this.git(
+          clone,
+          "worktree",
+          "add",
+          "--no-track",
+          "-b",
+          branch,
+          path,
+          `origin/${base}`,
+        );
         await this.git(clone, "update-ref", startRef(slug), `origin/${base}`);
       }
       await this.trust(path);

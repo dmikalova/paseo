@@ -1,12 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import type {
-  HelperKind,
-  Role,
-  ThreadSettings,
-  ThreadView,
-  Work,
-} from "../shared/contracts.ts";
+import type { HelperKind, Role, ThreadSettings, ThreadView, Work } from "../shared/contracts.ts";
 import { limitResume } from "./limits.ts";
 import * as prompts from "./prompts.ts";
 import type { RepoState, Repos } from "./repos.ts";
@@ -294,7 +288,10 @@ export class Engine {
     if (!thread || thread.closing?.phase === "finishing") return;
     for (const helper of this.o.store.helpers(thread.agentId))
       if (helper.state === "running")
-        await this.o.paseo.agents.ref(helper.agentId).archive().catch(() => {});
+        await this.o.paseo.agents
+          .ref(helper.agentId)
+          .archive()
+          .catch(() => {});
     this.o.store.forget(thread.agentId);
     await this.o.repos.remove(thread.slug, { scratch: false });
     await this.dispatch();
@@ -400,8 +397,7 @@ export class Engine {
       const { text, failure } = helper.report;
       if (thread?.closing?.helperId === helper.agentId)
         await this.afterCloseCheck(thread, text || (failure ?? ""), failure !== null);
-      else if (thread)
-        await this.tell(thread.agentId, prompts.helperReport(helper, text, failure));
+      else if (thread) await this.tell(thread.agentId, prompts.helperReport(helper, text, failure));
       delete store.state.helpers[helper.agentId];
       store.save();
       await paseo.agents
