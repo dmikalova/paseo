@@ -3,7 +3,7 @@ import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import { sidebarState, threadSettings, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
-import { threadStatus, type ThreadStatus } from "../shared/status";
+import { resolveIdle, threadStatus, type ThreadStatus } from "../shared/status";
 import { useThreads } from "./data";
 
 // A longer list pushes the workspaces off the screen, so it starts closed.
@@ -15,9 +15,10 @@ function useStatuses(threads: ThreadView[]): Map<string, ThreadStatus> {
     where: ({ id }) => byId.has(id),
     groupBy: (agent) => threadStatus(byId.get(agent.id)!, agent),
   });
-  return new Map(
-    groups.flatMap(({ key, items }) => items.map(({ id }) => [id, key as ThreadStatus] as const)),
+  const statuses = groups.flatMap(({ key, items }) =>
+    items.map(({ id }) => [id, key as ThreadStatus | "idle"] as const),
   );
+  return resolveIdle(threads, new Map(statuses));
 }
 
 export function ThreadsItem({
@@ -40,6 +41,7 @@ export function ThreadsItem({
   const color: Record<ThreadStatus, string> = {
     "needs you": theme.colors.statusWarning,
     working: theme.colors.statusSuccess,
+    waiting: theme.colors.foregroundMuted,
     closing: theme.colors.foregroundMuted,
     paused: theme.colors.foregroundMuted,
   };

@@ -1,6 +1,6 @@
 import type { ThreadView } from "./contracts.ts";
 
-export type ThreadStatus = "working" | "needs you" | "closing" | "paused";
+export type ThreadStatus = "working" | "waiting" | "needs you" | "closing" | "paused";
 
 interface AgentState {
   readonly status: string;
@@ -8,11 +8,11 @@ interface AgentState {
   readonly pendingPermissions: readonly unknown[];
 }
 
-/** What a thread does now. A thread that does nothing waits for the user. */
+/** What a thread does now, without its children. */
 export function threadStatus(
   thread: Pick<ThreadView, "closing" | "pausedUntil" | "round" | "helpers">,
   agent: AgentState,
-): ThreadStatus {
+): ThreadStatus | "idle" {
   if (thread.round || agent.pendingPermissions.length > 0) return "needs you";
   if (thread.closing) return "closing";
   if (thread.pausedUntil) return "paused";
@@ -21,5 +21,23 @@ export function threadStatus(
     agent.status === "initializing" ||
     agent.backgroundWork.count > 0 ||
     thread.helpers.some((helper) => helper.state !== "done");
-  return active ? "working" : "needs you";
+  return active ? "working" : "idle";
+}
+
+/** An idle thread waits for a child that works, or else for the user. */
+export function resolveIdle(
+  threads: Pick<ThreadView, "agentId" | "parentAgentId">[],
+  statuses: ReadonlyMap<string, ThreadStatus | "idle">,
+): Map<string, ThreadStatus> {
+  const waitsFor = new Set(
+    threads
+      .filter(({ agentId }) => ["working", "closing"].includes(statuses.get(agentId) ?? ""))
+      .map(({ parentAgentId }) => parentAgentId),
+  );
+  return new Map(
+    [...statuses].map(([id, status]) => [
+      id,
+      status !== "idle" ? status : waitsFor.has(id) ? "waiting" : "needs you",
+    ]),
+  );
 }

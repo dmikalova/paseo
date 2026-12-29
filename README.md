@@ -112,7 +112,8 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | State | Meaning |
 | --- | --- |
 | `working` | The agent, a background command or a helper runs. |
-| `needs you` | The thread has a question or a permission request, or its turn ended. |
+| `waiting` | The turn of the thread ended, and a child thread works. |
+| `needs you` | The thread has a question or a permission request, or its turn ended and no child works. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
