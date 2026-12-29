@@ -53,10 +53,11 @@
   },
   {
     "id": "gemini-flash",
-    "name": "Gemini Flash",
+    "name": "Gemini Helium medium",
     "icon": "antigravity",
     "provider": "antigravity",
-    "model": "gemini-3.8-flash-medium",
-    "notes": "Breadth research, and a check of a local research summary. The credits are limited."
+    "model": "gemini-helium",
+    "thinkingOptionId": "medium",
+    "notes": "Research threads, breadth research, and a check of a local research summary. The fast Gemini tier, after Flash. The credits are limited."
   }
 ]
