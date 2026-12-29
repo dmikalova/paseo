@@ -111,7 +111,9 @@ the state of its repos and its deploys.
 5. Build the nested sidebar and the question cards. Each one can be turned off.
 6. Remove the workflow plugin, import the Notion Roadmap once, and archive diatom.
 
-The alert triage, the milestone queue and the GPU gate are ideas in the Notion Roadmap.
+All the steps are complete, except the Cloudflare migration. It is item T-36 in the tracker.
+
+The alert triage (T-29), the milestone queue (T-30) and the GPU gate (T-31) are ideas in the tracker.
 
 ## Open points
 
