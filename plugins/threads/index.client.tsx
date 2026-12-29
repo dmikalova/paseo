@@ -1,32 +1,9 @@
-import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { Text } from "react-native";
-import { useThreads } from "./client/data";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { ChatQuestions } from "./client/questions";
 import { ThreadSettingsScreen } from "./client/settings";
+import { ThreadsItem } from "./client/sidebar";
 import { Threads } from "./client/threads";
 import { closeThread } from "./shared/contracts";
-
-function ThreadsItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
-  const count = useThreads().threads.length;
-  return (
-    <SidebarRow
-      icon="GitBranch"
-      active={currentScreen?.screenId === "threads"}
-      onPress={() => openScreen({ screenId: "threads" })}
-      trailing={
-        count > 0 ? (
-          <Text
-            accessibilityLabel={`${count} open`}
-            style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}
-          >
-            {count}
-          </Text>
-        ) : undefined
-      }
-    />
-  );
-}
 
 export default function contribute(client: PluginClientContext) {
   client.addScreen({ id: "threads", title: "Threads", Component: Threads });

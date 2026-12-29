@@ -35,9 +35,18 @@ export const threadSettings = defineSettings({
     localHelpers: z.number().int().min(1).max(8).default(1),
     paidHelpers: z.number().int().min(1).max(16).default(4),
     questionCards: z.boolean().default(true),
+    sidebarThreads: z.boolean().default(true),
   }),
 });
 export type ThreadSettings = z.output<typeof threadSettings.schema>;
+
+/** Null opens the list only while it is short. */
+export const sidebarState = defineSettings({
+  id: "sidebar",
+  scope: "device",
+  version: 1,
+  schema: z.object({ open: z.boolean().nullable().default(null) }),
+});
 
 export const questionSchema = z.object({
   title: z.string().trim().min(1).describe("A few words"),

@@ -82,6 +82,12 @@ export function ThreadSettingsScreen() {
       <SettingsSection title="In the app">
         <SettingsCard>
           <SettingsSwitch
+            label="Threads in the sidebar"
+            hint="Shows the open threads under the Threads row."
+            value={values.sidebarThreads}
+            onValueChange={(value) => save({ ...values, sidebarThreads: value })}
+          />
+          <SettingsSwitch
             label="Question cards"
             hint="Off: a thread asks its questions in the chat. A card that is already open stays."
             value={values.questionCards}

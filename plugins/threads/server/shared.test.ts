@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { answerOf, answerText, marked, matchChoice, options } from "../shared/answers.ts";
 import { questionSchema, threadSettings } from "../shared/contracts.ts";
+import { threadStatus } from "../shared/status.ts";
 
 const question = (input: object) =>
   questionSchema.parse({ title: "Store", recommended: "SQLite", ...input });
@@ -38,7 +39,23 @@ test("the message shows each answer with its question", () => {
   );
 });
 
-test("settings from before the switch turn it on", () => {
+test("a thread that does nothing needs the user", () => {
+  const thread = { closing: false, pausedUntil: null, round: null, helpers: [] };
+  const agent = { status: "idle", backgroundWork: { count: 0 }, pendingPermissions: [] };
+  const running = { ...agent, status: "running" };
+  assert.equal(threadStatus(thread, agent), "needs you");
+  assert.equal(threadStatus(thread, running), "working");
+  assert.equal(threadStatus(thread, { ...agent, backgroundWork: { count: 1 } }), "working");
+  assert.equal(threadStatus(thread, { ...running, pendingPermissions: [{}] }), "needs you");
+  const helpers = [{ title: "h", kind: "build", state: "queued" }];
+  assert.equal(threadStatus({ ...thread, helpers }, agent), "working");
+  assert.equal(threadStatus({ ...thread, helpers, closing: true }, agent), "closing");
+  assert.equal(threadStatus({ ...thread, pausedUntil: "soon" }, agent), "paused");
+  const round = { id: "r", questions: [question({})] };
+  assert.equal(threadStatus({ ...thread, round }, running), "needs you");
+});
+
+test("settings from before the switches turn both on", () => {
   const values = threadSettings.schema.parse({ fallback: "opus-medium", localHelpers: 2 });
-  assert.equal(values.questionCards, true);
+  assert.deepEqual([values.sidebarThreads, values.questionCards], [true, true]);
 });

@@ -105,6 +105,19 @@ There are three kinds of threads:
 
 Plugins → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
 
+### Threads in the sidebar
+
+The sidebar shows the open threads under the **Threads** row. A child thread is indented under its parent. Tap a thread to open its agent. Each thread shows its state:
+
+| State | Meaning |
+| --- | --- |
+| `working` | The agent, a background command or a helper runs. |
+| `needs you` | The thread has a question or a permission request, or its turn ended. |
+| `closing` | The close check runs. |
+| `paused` | The thread waits for the reset of a usage limit. |
+
+The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
+
 ### Question cards
 
 A thread asks a round of questions with the `ask_user` tool. The questions show on a card at the end of its chat, and at the top of the **Threads** screen. The recommended answers are already marked.
