@@ -6,9 +6,9 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
-import { THREADS_KEY, useStatuses, useThreads } from "./data";
+import { THREADS_KEY, useStatuses, useThreads, useUnread } from "./data";
 import { QuestionCard } from "./questions";
-import { StatusMark, statusCard, statusTextColor } from "./status";
+import { StatusMark, statusCard, statusLabel, statusTextColor } from "./status";
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
   { role: "item", label: "Work", hint: "One piece of work, across all the repos that it needs." },
@@ -158,6 +158,7 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
   const styles = makeStyles(theme, layout.compact);
   const { threads, error } = useThreads();
   const statuses = useStatuses(threads);
+  const unread = useUnread(threads);
   const open = (agentId: string) => navigation?.openAgent({ serverId: host.id, agentId });
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -179,7 +180,7 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
           <Pressable
             key={thread.agentId}
             role="button"
-            accessibilityLabel={`Open ${thread.title}${status ? `, ${status}` : ""}`}
+            accessibilityLabel={`Open ${thread.title}${statusLabel(status, unread.has(thread.agentId))}`}
             onPress={() => open(thread.agentId)}
             style={[
               styles.card,
@@ -188,7 +189,7 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
             ]}
           >
             <View style={styles.title}>
-              <StatusMark status={status} theme={theme} />
+              <StatusMark status={status} unread={unread.has(thread.agentId)} theme={theme} />
               <Text style={[styles.text, { flex: 1 }]}>{thread.title}</Text>
               {status ? (
                 <Text style={[styles.muted, { color: statusTextColor(status, theme) }]}>

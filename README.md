@@ -119,7 +119,7 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
-The marks and the colors are the same as for a workspace in Paseo: amber needs you, red failed, and blue works. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
+The marks and the colors are the same as for a workspace in Paseo: amber needs you, red failed, and blue works. A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 

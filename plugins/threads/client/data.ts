@@ -34,3 +34,13 @@ export function useStatuses(threads: ThreadView[]): Map<string, ThreadStatus> {
   );
   return resolveIdle(threads, new Map(statuses));
 }
+
+/** The threads that stopped after the user last opened them. Paseo keeps this for all devices. */
+export function useUnread(threads: ThreadView[]): Set<string> {
+  const ids = new Set(threads.map((thread) => thread.agentId));
+  const groups = useAgents({
+    where: ({ id, requiresAttention }) => ids.has(id) && requiresAttention,
+    groupBy: () => "unread",
+  });
+  return new Set(groups.flatMap(({ items }) => items.map(({ id }) => id)));
+}

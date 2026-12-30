@@ -3,8 +3,8 @@ import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import { sidebarState, threadSettings } from "../shared/contracts";
 import { nest } from "../shared/nest";
-import { useStatuses, useThreads } from "./data";
-import { StatusMark, statusTextColor } from "./status";
+import { useStatuses, useThreads, useUnread } from "./data";
+import { StatusMark, statusLabel, statusTextColor } from "./status";
 
 // A longer list pushes the workspaces off the screen, so it starts closed.
 const SHORT_LIST = 8;
@@ -19,6 +19,7 @@ export function ThreadsItem({
 }: PluginSidebarItemProps) {
   const { threads } = useThreads();
   const statuses = useStatuses(threads);
+  const unread = useUnread(threads);
   const settings = useSettings(threadSettings);
   const saved = useSettings(sidebarState);
   const nested = settings.status === "ready" && settings.values.sidebarThreads;
@@ -75,7 +76,7 @@ export function ThreadsItem({
               <Pressable
                 key={thread.agentId}
                 role="button"
-                accessibilityLabel={`Open ${thread.title}${status ? `, ${status}` : ""}`}
+                accessibilityLabel={`Open ${thread.title}${statusLabel(status, unread.has(thread.agentId))}`}
                 onPress={() =>
                   navigation?.openAgent({ serverId: host.id, agentId: thread.agentId })
                 }
@@ -90,7 +91,7 @@ export function ThreadsItem({
                   opacity: pressed ? 0.6 : 1,
                 })}
               >
-                <StatusMark status={status} theme={theme} />
+                <StatusMark status={status} unread={unread.has(thread.agentId)} theme={theme} />
                 <Text
                   numberOfLines={1}
                   style={{ flex: 1, color: theme.colors.foreground, fontSize: 14 }}

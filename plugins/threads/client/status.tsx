@@ -53,23 +53,39 @@ export function statusCard(status: ThreadStatus | undefined, theme: Theme) {
   };
 }
 
+interface MarkProps {
+  status: ThreadStatus;
+  // The user did not open the thread since it stopped.
+  unread: boolean;
+  theme: Theme;
+}
+
+/** The status of a thread in words, for a screen reader. */
+export function statusLabel(status: ThreadStatus | undefined, unread: boolean): string {
+  if (!status) return "";
+  return status === "needs you" && unread ? `, ${status}, unread` : `, ${status}`;
+}
+
 /** The status mark that Paseo shows for a workspace with the same status. */
-export function StatusMark({ status, theme }: { status: ThreadStatus | undefined; theme: Theme }) {
+export function StatusMark({
+  status,
+  ...rest
+}: Omit<MarkProps, "status"> & { status: ThreadStatus | undefined }) {
   return (
     <View
       aria-hidden
       style={{ width: SLOT, height: SLOT, alignItems: "center", justifyContent: "center" }}
     >
-      {status ? <Mark status={status} theme={theme} /> : null}
+      {status ? <Mark status={status} {...rest} /> : null}
     </View>
   );
 }
 
-function Mark({ status, theme }: { status: ThreadStatus; theme: Theme }) {
+function Mark({ status, unread, theme }: MarkProps) {
   const color = dotColor(status, theme);
   if (status === "waiting") return <Icon icon={WAITING_RING} size={10} color={color} />;
   if (status === "working" || status === "closing") return <RunningRing color={color} />;
-  if (status === "needs you") {
+  if (status === "needs you" && unread) {
     const stroke = { width: 1.5, borderRadius: 1, backgroundColor: theme.colors.surface0 };
     return (
       <View
