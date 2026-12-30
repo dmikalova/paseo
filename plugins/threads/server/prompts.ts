@@ -85,7 +85,7 @@ Call \`close_thread\` when all the work is live and proved, and nothing waits fo
 const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
 `;
 
-const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project. If an open item is this work, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with null. If the scope changes later, link again.
+const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project. If this thread will complete all of an open item, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
 - If \`tasks\` has no token on this instance, work without the tracker.
 `;
 

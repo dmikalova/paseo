@@ -511,7 +511,7 @@ test("a thread links the item that it finds, and the close finishes it", async (
   await t.engine.link(other.agentId, "T-5");
 
   assert.match(await t.engine.close(agentId, "done"), /close check now looks/);
-  await assert.rejects(t.engine.link(agentId, null), /close runs/);
+  await assert.rejects(t.engine.link(agentId, "none"), /close runs/);
   await t.finish(agentId, "Closing");
   await t.finish(t.running(agentId)[0].agentId, "CLOSE: YES");
   assert.deepEqual(t.tracked, ["cost T-4", "done T-4"]);
@@ -521,7 +521,11 @@ test("a thread with no item closes after it looked", async () => {
   const t = setup();
   t.world.trackerOn = true;
   const { agentId } = await t.engine.open({ request: "a", role: "item" });
-  await t.engine.link(agentId, null);
+  await t.engine.link(agentId, "T-4");
+  for (const word of ["none", "null", " "]) {
+    assert.match(await t.engine.link(agentId, word), /has no tracker item/);
+    assert.equal(t.engine.thread(agentId).item, null);
+  }
   assert.match(await t.engine.close(agentId, "done"), /close check now looks/);
   const names = (role: "item" | "parent" | "research") =>
     threadTools(t.engine, t.options.repos, { role, cards: true }).map(({ name }) => name);

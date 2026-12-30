@@ -124,12 +124,15 @@ export class Engine {
     return thread;
   }
 
-  /** Links a thread to its tracker item. Null records that no item matches. */
-  async link(agentId: string, wanted: string | null): Promise<string> {
+  /** Links a thread to its tracker item. "none" removes the link, or records that no item matches. */
+  async link(agentId: string, wanted: string): Promise<string> {
     const { store, tracker } = this.o;
     const thread = this.thread(agentId);
-    const item = wanted?.trim().toUpperCase() || null;
-    if (item && !/^T-\d+$/.test(item)) throw new Error(`"${wanted}" is not an item such as T-12`);
+    const word = wanted.trim().toUpperCase();
+    // Agents also send an empty value as the word "null".
+    const item = ["NONE", "NULL", ""].includes(word) ? null : word;
+    if (item && !/^T-\d+$/.test(item))
+      throw new Error(`"${wanted}" is not an item such as T-12, or none`);
     const title = item ? (await tracker.open(item)).title : null;
     // This comes after the read, because another thread can link in that time.
     const holder =
