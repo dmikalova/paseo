@@ -13,6 +13,7 @@ const WORKS: { work: Work; label: string; hint: string }[] = [
   { work: "item", label: "Work thread", hint: "One piece of work, from start to deploy." },
   { work: "parent", label: "Project thread", hint: "Owns a project and opens threads." },
   { work: "research", label: "Research", hint: "Research threads and research helpers." },
+  { work: "worker", label: "Worker", hint: "One part of the work, in one repo." },
   { work: "build", label: "Build helper", hint: "One narrow change." },
   { work: "review", label: "Review helper", hint: "Looks for bugs and security problems." },
   { work: "check", label: "Check helper", hint: "Verifies, and does the close check." },

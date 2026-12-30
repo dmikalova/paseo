@@ -614,6 +614,64 @@ test("a research close keeps its findings file and sends its text", async () => 
   assert.deepEqual(t.removed, ["clients but notes"]);
 });
 
+test("a worker keeps its context, takes messages and reports again", async () => {
+  const t = setup();
+  t.world.repos = ["alpha", "beta"];
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  const work = { kind: "worker", title: "Routes", prompt: "build it" } as const;
+  await assert.rejects(t.engine.help(agentId, work), /needs the repo/);
+  const { agentId: id } = await t.engine.help(agentId, { ...work, repo: "alpha" });
+  await assert.rejects(t.engine.help(agentId, { ...work, repo: "alpha" }), /already has alpha/);
+  await t.engine.help(agentId, { ...work, repo: "beta" });
+
+  await t.finish(id, "committed abc");
+  const worker = t.agents.get(id)!;
+  assert.equal(worker.archived, false);
+  assert.match(t.agents.get(agentId)!.sent[0], new RegExp(`${id}[\\s\\S]*committed abc`));
+  assert.equal((await t.engine.helpers(agentId)).find((h) => h.id === id)!.state, "idle");
+
+  await t.engine.tellHelper(agentId, id, "fix one");
+  assert.deepEqual(worker.sent, ["fix one"]);
+  // A message during the turn goes out after it, and only the last turn reports.
+  worker.status = "running";
+  await t.engine.tellHelper(agentId, id, "fix two");
+  await t.finish(id, "one is fixed");
+  assert.deepEqual(worker.sent, ["fix one", "fix two"]);
+  assert.equal(t.agents.get(agentId)!.sent.length, 1);
+  await t.finish(id, "all fixed");
+  assert.match(t.agents.get(agentId)!.sent[1], /all fixed/);
+
+  const restarted = new Store(t.file).helpers(agentId).find((h) => h.agentId === id)!;
+  assert.deepEqual([restarted.state, restarted.begun], ["idle", true]);
+
+  const other = await t.engine.open({ request: "b", role: "item" });
+  await assert.rejects(t.engine.tellHelper(other.agentId, id, "x"), /no such helper/);
+  const beta = t.running(agentId)[0].agentId;
+  assert.match(await t.engine.close(agentId, "done"), /"Routes" is running/);
+  await t.engine.stopHelper(agentId, beta);
+  assert.equal(t.agents.get(beta)!.archived, true);
+  assert.match(await t.engine.close(agentId, "done"), /close check now looks/);
+});
+
+test("only a worker takes messages, and a restarted worker still does", async () => {
+  const t = setup();
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  const review = await t.engine.help(agentId, { kind: "review", title: "r", prompt: "look" });
+  await assert.rejects(t.engine.tellHelper(agentId, review.agentId, "x"), /Only a worker/);
+  await t.finish(review.agentId, "fine");
+
+  const worker = await t.engine.help(agentId, {
+    ...{ kind: "worker", title: "w", prompt: "build", repo: "alpha" },
+  } as const);
+  // A restart ends the turn, and nobody reports it.
+  t.agents.get(worker.agentId)!.status = "closed";
+  await t.engine.tick();
+  await t.engine.tick();
+  assert.match(t.agents.get(agentId)!.sent.at(-1)!, /ended without a report/);
+  await t.engine.tellHelper(agentId, worker.agentId, "continue");
+  assert.deepEqual(t.agents.get(worker.agentId)!.sent, ["continue"]);
+});
+
 test("a helper with background commands is not done", async () => {
   const t = setup();
   const thread = await t.engine.open({ request: "a", role: "item" });

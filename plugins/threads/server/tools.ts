@@ -114,7 +114,7 @@ export function threadTools(
       name: "run_helper",
       title: "Run a helper",
       description:
-        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question.",
+        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. worker: one part of the work in one repo, on a strong model. It commits, and it stays for more messages after its report. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question.",
       input: z.object({
         kind: z.enum(helperKinds),
         title: z.string().min(1).describe("A few words"),
@@ -131,8 +131,39 @@ export function threadTools(
       async execute(input, { agent }) {
         const helper = await engine.help(agent.id, input);
         return {
-          text: `The helper is ${helper.state} on ${helper.profile}. Its report comes as a message.`,
+          text: `The helper is ${helper.state} on ${helper.profile}. Its ID is ${helper.agentId}. Its report comes as a message.`,
         };
+      },
+    }),
+    defineAgentTool({
+      name: "list_helpers",
+      title: "List your helpers",
+      description:
+        "Show the helpers of this thread: ID, state, run time and the last text. idle means that a worker reported and waits for a message. Use it when the user asks for the status, or when a report does not come.",
+      input: z.object({}),
+      execute: async (_input, { agent }) => ({
+        structuredContent: { helpers: await engine.helpers(agent.id) },
+      }),
+    }),
+    defineAgentTool({
+      name: "tell_helper",
+      title: "Tell a worker",
+      description:
+        "Send a message to a worker of this thread, such as the findings of a review. It continues with its full context, and reports again.",
+      input: z.object({ id: z.string(), message: z.string().min(1) }),
+      execute: async ({ id, message }, { agent }) => ({
+        text: await engine.tellHelper(agent.id, id, message),
+      }),
+    }),
+    defineAgentTool({
+      name: "stop_helper",
+      title: "Stop a helper",
+      description:
+        "End a helper of this thread. Its commits and files stay. A stopped helper sends no report.",
+      input: z.object({ id: z.string() }),
+      async execute({ id }, { agent }) {
+        await engine.stopHelper(agent.id, id);
+        return { text: "Stopped." };
       },
     }),
     defineAgentTool({

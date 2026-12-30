@@ -2,7 +2,7 @@ import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin"
 import { z } from "zod";
 
 /** The kinds of work that each have their own model. */
-export const works = ["item", "parent", "research", "build", "review", "check"] as const;
+export const works = ["item", "parent", "research", "worker", "build", "review", "check"] as const;
 export type Work = (typeof works)[number];
 
 /** A thread is one of these. The other kinds of work are helpers. */
@@ -10,7 +10,7 @@ export const roles = ["item", "parent", "research"] as const;
 export type Role = (typeof roles)[number];
 
 /** A helper is a background agent that reports to its thread. */
-export const helperKinds = ["build", "review", "check", "research"] as const;
+export const helperKinds = ["worker", "build", "review", "check", "research"] as const;
 export type HelperKind = (typeof helperKinds)[number];
 
 export const threadSettings = defineSettings({
@@ -24,6 +24,7 @@ export const threadSettings = defineSettings({
         item: z.string().default("sonnet-medium"),
         parent: z.string().default("opus-medium"),
         research: z.string().default("gemini-flash"),
+        worker: z.string().default("sonnet-medium"),
         build: z.string().default("flint-local"),
         review: z.string().default("opus-medium"),
         check: z.string().default("sonnet-medium"),

@@ -296,7 +296,10 @@ export class Engine {
           ? ["Look in the tracker for the item of this work, and call `link_item`"]
           : []),
         ...subtasks.map(({ id, title, status }) => `Subtask ${id} is ${status}: ${title}`),
-        ...store.helpers(agentId).map((helper) => `Helper "${helper.title}" is ${helper.state}`),
+        ...store
+          .helpers(agentId)
+          .filter((helper) => helper.state !== "idle")
+          .map((helper) => `Helper "${helper.title}" is ${helper.state}`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];
       if (left.length > 0)
@@ -440,7 +443,7 @@ export class Engine {
     // A normal close does its own cleanup.
     if (!thread || thread.closing?.phase === "finishing") return;
     for (const helper of this.o.store.helpers(thread.agentId))
-      if (helper.state === "running")
+      if (helper.begun || helper.state === "running")
         await this.o.paseo.agents
           .ref(helper.agentId)
           .archive()
@@ -462,6 +465,17 @@ export class Engine {
     const { store, repos } = this.o;
     if (input.repo && !repos.of(thread.slug).includes(input.repo))
       throw new Error(`This thread has no worktree of "${input.repo}". Call add_repo first.`);
+    if (input.kind === "worker") {
+      if (!input.repo) throw new Error("A worker needs the repo that it changes");
+      const cwd = `${repos.folder(thread.slug)}/${input.repo}`;
+      const other = store
+        .helpers(threadId)
+        .find((helper) => helper.kind === "worker" && helper.cwd === cwd);
+      if (other)
+        throw new Error(
+          `The worker "${other.title}" (${other.agentId}) already has ${input.repo}. Use tell_helper, or stop_helper first.`,
+        );
+    }
     const profile = await this.profile(input.kind, input.profile);
     const folder = repos.folder(thread.slug);
     const helper: Helper = {
@@ -483,6 +497,65 @@ export class Engine {
     store.save();
     await this.dispatch();
     return helper;
+  }
+
+  /** Shows what each helper of the thread does now. */
+  async helpers(threadId: string) {
+    this.thread(threadId);
+    const { store } = this.o;
+    return Promise.all(
+      store.helpers(threadId).map(async (helper) => ({
+        id: helper.agentId,
+        title: helper.title,
+        kind: helper.kind,
+        state: store.state.paused[helper.agentId] ? "paused" : helper.state,
+        folder: helper.cwd,
+        minutes: Math.round((Date.now() - (helper.startedAt ?? helper.queuedAt)) / 60_000),
+        waitingMessages: helper.messages?.length ?? 0,
+        lastText: helper.begun
+          ? prompts.clip(await this.lastText(helper.agentId).catch(() => ""), 600)
+          : "",
+      })),
+    );
+  }
+
+  private helper(threadId: string, id: string): Helper {
+    const helper = this.o.store.state.helpers[id];
+    if (helper?.thread !== threadId)
+      throw new Error("This thread has no such helper. See list_helpers.");
+    return helper;
+  }
+
+  /** Gives a worker its next message. A worker that runs gets it after its turn. */
+  async tellHelper(threadId: string, id: string, text: string): Promise<string> {
+    const helper = this.helper(threadId, id);
+    if (helper.kind !== "worker")
+      throw new Error("Only a worker takes messages. Another helper reports one time and ends.");
+    (helper.messages ??= []).push(text);
+    if (helper.state === "idle") this.queue(helper);
+    this.o.store.save();
+    await this.dispatch();
+    return helper.state === "running"
+      ? "The worker has the message, or gets it when its turn ends. Its report comes as a message."
+      : "The worker waits for a free place. Its report comes as a message.";
+  }
+
+  async stopHelper(threadId: string, id: string): Promise<void> {
+    const helper = this.helper(threadId, id);
+    if (this.thread(threadId).closing?.helperId === id)
+      throw new Error("The close check runs. Wait for its result");
+    const { store, paseo } = this.o;
+    delete store.state.helpers[id];
+    delete store.state.paused[id];
+    store.save();
+    if (helper.begun) await paseo.agents.ref(id).archive();
+    await this.dispatch();
+  }
+
+  private queue(helper: Helper): void {
+    helper.state = "queued";
+    helper.queuedAt = Date.now();
+    helper.idleSeen = 0;
   }
 
   /** Starts the queued helpers that have room, the oldest first. */
@@ -515,17 +588,28 @@ export class Engine {
   private async start(helper: Helper): Promise<void> {
     const thread = this.o.store.state.threads[helper.thread];
     if (!thread) return;
+    const messages = helper.messages ?? [];
+    helper.messages = [];
     try {
+      if (helper.begun) {
+        this.o.store.save();
+        return await this.tell(helper.agentId, messages.join("\n\n---\n\n"));
+      }
       const profile = await this.profile(helper.kind, helper.profile);
       await this.o.paseo.workspaces.ref(thread.workspaceId).agents.create({
         agentId: helper.agentId,
         config: agentConfig(profile),
         title: helper.title,
-        prompt: `Work in ${helper.cwd}.\n\n${helper.prompt}`,
+        prompt: [`Work in ${helper.cwd}.`, helper.prompt, ...messages].join("\n\n"),
         parent: helper.thread,
         background: true,
         labels: { "thread-helper": helper.kind },
       });
+      helper.begun = true;
+      this.o.store.save();
+      // A stop during the start found no agent to end.
+      if (!this.o.store.state.helpers[helper.agentId])
+        await this.o.paseo.agents.ref(helper.agentId).archive();
     } catch (error) {
       await this.helperDone(helper, "", message(error));
     }
@@ -533,6 +617,12 @@ export class Engine {
 
   private async helperDone(helper: Helper, text: string, failure: string | null): Promise<void> {
     if (helper.state === "done") return;
+    // A new message to a worker replaces the report of the turn before it.
+    if (helper.messages?.length && failure === null) {
+      this.queue(helper);
+      this.o.store.save();
+      return this.dispatch();
+    }
     helper.state = "done";
     helper.report = { text, failure };
     delete this.o.store.state.paused[helper.agentId];
@@ -551,6 +641,12 @@ export class Engine {
       if (thread?.closing?.helperId === helper.agentId)
         await this.afterCloseCheck(thread, text || (failure ?? ""), failure !== null);
       else if (thread) await this.tell(thread.agentId, prompts.helperReport(helper, text, failure));
+      if (helper.kind === "worker") {
+        helper.report = null;
+        helper.state = "idle";
+        if (helper.messages?.length) this.queue(helper);
+        return store.save();
+      }
       delete store.state.helpers[helper.agentId];
       store.save();
       await paseo.agents

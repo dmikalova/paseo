@@ -21,7 +21,7 @@ export function threadStatus(
     agent.status === "running" ||
     agent.status === "initializing" ||
     agent.backgroundWork.count > 0 ||
-    thread.helpers.some((helper) => helper.state !== "done");
+    thread.helpers.some(({ state }) => state === "queued" || state === "running");
   return active ? "working" : "idle";
 }
 

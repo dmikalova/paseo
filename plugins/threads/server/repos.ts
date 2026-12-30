@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { mustRun, run as defaultRun, type Runner } from "./exec.ts";
+
+const SETTINGS = ".claude";
 
 export interface RepoState {
   repo: string;
@@ -56,6 +58,14 @@ export class Repos {
     await mkdir(folder, { recursive: true });
     await this.trust(folder);
     return folder;
+  }
+
+  /** Turns off the subagent tools of Claude Code. Paseo and the thread cannot see such an agent. */
+  async guard(slug: string): Promise<void> {
+    const dir = join(this.folder(slug), SETTINGS);
+    await mkdir(dir, { recursive: true });
+    const deny = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents"];
+    await writeFile(join(dir, "settings.json"), JSON.stringify({ permissions: { deny } }));
   }
 
   /** The findings file of a research thread, if it wrote one. */
@@ -167,7 +177,7 @@ export class Repos {
     const folder = resolve(this.folder(slug));
     const inside = relative(resolve(this.threads), folder);
     if (kept.length === 0 && inside && !inside.startsWith("..") && existsSync(folder)) {
-      if (options.scratch || readdirSync(folder).length === 0)
+      if (options.scratch || readdirSync(folder).every((name) => name === SETTINGS))
         await rm(folder, { recursive: true, force: true });
     }
     return kept;

@@ -75,6 +75,7 @@ export default function contribute(server: PluginServerContext) {
     const role = roles.find((known) => known === request.labels["thread-role"]) as Role | undefined;
     const slug = request.labels["thread-slug"];
     if (!role || !slug || request.background || request.purpose === "history") return;
+    await repos.guard(slug).catch(report("tool guard"));
     // A session must open even when the settings are damaged.
     const on = await readSettings().then(
       ({ questionCards }) => questionCards,

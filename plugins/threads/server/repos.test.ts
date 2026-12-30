@@ -1,6 +1,13 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -191,6 +198,16 @@ test("a folder with notes stays when the user archives the thread", async () => 
   writeFileSync(join(repos.folder("t"), "findings.md"), "x");
   await repos.remove("t", { scratch: false });
   assert.equal(existsSync(join(repos.folder("t"), "findings.md")), true);
+});
+
+test("the guard turns off subagents, and its file does not keep an empty folder", async () => {
+  const { repos } = setup();
+  const folder = await repos.makeFolder("t");
+  await repos.guard("t");
+  const settings = JSON.parse(readFileSync(join(folder, ".claude", "settings.json"), "utf8"));
+  assert.ok(settings.permissions.deny.includes("Agent"));
+  await repos.remove("t", { scratch: false });
+  assert.equal(existsSync(folder), false);
 });
 
 test("commits that HEAD does not have are still unsaved work", async () => {

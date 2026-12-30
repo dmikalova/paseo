@@ -58,7 +58,11 @@ export interface Helper {
   cwd: string;
   profile: string;
   provider: string;
-  state: "queued" | "running" | "done";
+  // A worker is idle after its report. It keeps its context for a next message.
+  state: "queued" | "running" | "done" | "idle";
+  // The agent exists, so the next start sends the messages.
+  begun?: boolean;
+  messages?: string[];
   // Kept until the thread has it, because a delivery can fail.
   report: { text: string; failure: string | null } | null;
   queuedAt: number;

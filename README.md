@@ -142,7 +142,8 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | Tool | What it does |
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
-| `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `list_helpers`, `tell_helper`, `stop_helper` | Show the helpers of the thread, send a worker its next message, and end a helper. |
 | `name_thread` | Sets the short title of the thread. |
 | `link_item` | Links a work thread to the tracker item that it works on. |
 | `ask_user` | Shows a round of questions on a card. |
@@ -150,6 +151,10 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | `close_thread` | Runs the close check. |
 
 A thread folder is `~/.paseo/worktrees/threads/<slug>`. It starts empty. The clones in `/workspace` are shared, and threads only read them. A worktree uses the git history of the clone, so it is not a second copy.
+
+A `worker` does one part of the work in one repo. It commits, but it does not push. After its report it is idle and keeps its context, so the thread can send it the findings of a review. The other helpers end after their report. An idle worker does not stop a close.
+
+Claude Code has its own tools for subagents. The plugin turns them off in the folder of each thread, in `.claude/settings.json`. Paseo does not see such a subagent, a restart ends it, and the report of a helper that it starts goes to the thread and not to the subagent.
 
 One local helper runs at a time on the instance, because the model server answers one request at a time. The other local helpers wait in a queue.
 

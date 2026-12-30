@@ -54,6 +54,9 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 
 - You do all parts of the work: plan, code, review, deploy checks. Load a skill when its topic comes up.
 - Keep your own context small. Give scoped work to helpers with \`run_helper\`. A helper does not see this conversation, so its prompt must be complete: the goal, the files, the limits, and how to prove that it works. A \`build\` helper uses a small local model: give it one narrow change at a time, and check its result. If it fails two times, do the work yourself.
+- To do parts of the work at the same time, give each part to a \`worker\` helper. A worker has one repo, and a repo has one worker. It commits and reports to you, and it does not push. You start the review, send the findings with \`tell_helper\`, and do the push, CI and the deploy. Stop a worker when its part is live.
+- Your own agent and task tools are off in a thread, because their work is lost at a restart and you cannot see it. If a skill tells you to use a subagent, use \`run_helper\`.
+- When the user asks how the work goes, look with \`list_helpers\` and in the worktrees. Do not guess.
 - After you start a helper, do other work or end your turn. Its result comes to you as a message. Do not poll.
 ${merge === "push" || role === "parent" ? "" : "- A review by a person can take days. End your turn while you wait.\n"}${MERGE[merge]}
 - After the merge, watch CI and the deploy to the end. Then prove that the change works in the live system. A green pipeline is not enough.
@@ -130,6 +133,7 @@ export function firstPrompt(
 }
 
 const HELPER: Record<HelperKind, string> = {
+  worker: `You own the part of the work that is described below, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Change only this repo. Run its check command until it passes, and commit. Do not push: the agent that asked does the review, the push and the deploy. Do not wait for a review or for another agent. When the part is committed, or when you need a decision, end your turn with a report. Say what you changed, the commit, what you ran, and what is open. More messages can come after your report. Do not weaken a test or a check to make it pass.`,
   build: `Make the change that is described below, and only that change. Run the checks that it names. Do not commit and do not push. If you cannot finish, say what stops you. Do not weaken a test or a check to make it pass.`,
   review: `You are an adversarial reviewer. Assume that the change has a bug, and find it. Look at correctness, security, data loss, concurrency, error paths, and effects on callers and on other repos. Read the code around the diff. Do not change files. Report only problems that you can support with a concrete case that goes wrong. Give file, line, case and fix for each one, the worst first. Do not report style. If you find nothing, say which cases you tried.`,
   check: `Check the thing that is described below. Do not change files. Report what you ran and what you saw. Report a failure as a failure.`,
@@ -141,7 +145,8 @@ export function helperPrompt(kind: HelperKind, prompt: string): string {
 }
 
 export function helperReport(helper: Helper, text: string, failure: string | null): string {
-  const head = `Helper "${helper.title}" (${helper.kind}, ${helper.profile})`;
+  const id = helper.kind === "worker" ? `, ${helper.agentId}` : "";
+  const head = `Helper "${helper.title}" (${helper.kind}, ${helper.profile}${id})`;
   if (failure) return `${head} failed: ${failure}\n\n${text}`.trim();
   return `${head} is done. Its report:\n\n${text || "(no text)"}`;
 }
