@@ -43,6 +43,8 @@ export interface Closing {
   helperId: string | null;
   // More prompts than this mean that a new request came during the check.
   prompts: number;
+  // The user stops here, and the item stays open for the rest.
+  keepItemOpen?: boolean;
   tracked: boolean;
   told: boolean;
 }

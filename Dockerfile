@@ -22,7 +22,7 @@ ARG LEFTHOOK_VERSION=2.2.2
 # renovate: datasource=github-releases depName=dmikalova/project-standards
 ARG PROJECT_STANDARDS_VERSION=1.36.0
 # renovate: datasource=github-releases depName=dmikalova/tasks
-ARG TASKS_VERSION=1.26.0
+ARG TASKS_VERSION=1.27.0
 # renovate: datasource=npm depName=vite-plus
 ARG VITE_PLUS_VERSION=1.12.0
 # renovate: datasource=npm depName=pnpm

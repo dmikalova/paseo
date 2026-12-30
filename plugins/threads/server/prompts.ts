@@ -79,22 +79,28 @@ ${role === "item" ? LINK : ""}- If you have an item, read it first. Set it to \`
 ${role === "parent" ? PARENT : ""}
 ## Close
 
-Call \`close_thread\` when all the work is live and proved, and nothing waits for the user. If you are not sure that the user is satisfied, ask first. The close check looks at your repos, at CI and at the open requests. If something is left, you get a message. Fix that, then close again.`;
+Call \`close_thread\` when all the work is live and proved, and nothing waits for the user. If you are not sure that the user is satisfied, ask first. The close check looks at your repos, at CI and at the open requests. If something is left, you get a message. Fix that, then close again. An open subtask of your item also keeps the thread open.`;
 }
 
 const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
 `;
 
-const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project. If this thread will complete all of an open item, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
+const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project. If an open item covers this work, also if the item is larger, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
+- Split an item that has more than one deliverable into subtasks, before you start: \`tasks add "Title" --parent T-12\`. Make one subtask for each part that can go live alone, also for the parts that the user did not ask for yet. A small item needs no subtasks. If the item is a subtask, do not split it.
+- Set each subtask to \`active\` when you start it, and to \`done\` when it is live and proved. Add a subtask when you find more work that the item needs. Drop one only if the user does not want it.
+- When a subtask is done and others are open, continue with the next one if the user asked for it. If not, suggest the best one or two to the user, with a reason.
 - If \`tasks\` has no token on this instance, work without the tracker.
 `;
+
+export const SUBTASKS_LEFT =
+  "Do the open subtasks that the user asked for. Suggest the others to the user, best first, and wait for the answer. Drop a subtask only if the user does not want it. If the user wants to stop here, close with `keep_item_open`: the item then goes back to ready for a later thread.";
 
 const PARENT = `
 ## Parent thread
 
 You own the project or milestone. You do not do the items yourself.
 - When the user asks what is next, look at the tracker and at your child threads (\`list_threads\`). Give the best few options with a reason for each. The user picks.
-- Start an item with \`open_thread\` only after the user picks it. One child thread does one item.
+- Start an item with \`open_thread\` only after the user picks it. One child thread does one item with its subtasks.
 - A child tells you when it closes. Then update the milestone, and tell the user what changed and what is possible now.
 - Keep the tracker correct: priorities, milestones, blockers, and items that no longer apply.
 `;
@@ -145,12 +151,13 @@ export function closeCheckPrompt(options: {
   result: string;
   asks: string[];
   commits: Record<string, string[]>;
+  keepItemOpen: boolean;
 }): string {
-  const { thread, result, asks, commits } = options;
+  const { thread, result, asks, commits, keepItemOpen } = options;
   const landed = Object.entries(commits)
     .filter(([, shas]) => shas.length > 0)
     .map(([repo, shas]) => `- ${repo}: ${shas.map((sha) => sha.slice(0, 10)).join(", ")}`);
-  return `A work thread wants to close. Find out if something is left. The repo state and CI are already checked. After your check, the close sets the tracker item to done, and it writes the result there. So an item or a thread that is still open is not left-over work. Do not change files.
+  return `A work thread wants to close. Find out if something is left. The repo state and CI are already checked. After your check, the close ${keepItemOpen ? "sets the tracker item back to ready, because the user stops before the item is complete. Make sure that a message of the user says this. Open subtasks are then not left-over work. The close also writes the result to the item." : "sets the tracker item to done, and it writes the result there."} So an item or a thread that is still open is not left-over work. Do not change files.
 
 Compare what the user asked for with what the thread says that it did. Look at the commits if you need to. Look for: a request with no answer, a question to the user with no answer, a step that was postponed and is not in the tracker, a deploy that nobody proved.
 

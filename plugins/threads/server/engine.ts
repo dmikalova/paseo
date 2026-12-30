@@ -143,7 +143,7 @@ export class Engine {
     thread.itemChecked = true;
     store.save();
     return item
-      ? `This thread is linked to ${item}, "${title}". The close sets it to done.`
+      ? `This thread is linked to ${item}, "${title}". The close sets it to done when it has no open subtask.`
       : "This thread has no tracker item.";
   }
 
@@ -276,22 +276,31 @@ export class Engine {
   // ---- Close ----------------------------------------------------------------
 
   /** Checks the repos, and then starts the check for work that is left. */
-  close(agentId: string, result: string, noCi: string[] = []): Promise<string> {
+  close(
+    agentId: string,
+    result: string,
+    { noCi = [], keepItemOpen = false }: { noCi?: string[]; keepItemOpen?: boolean } = {},
+  ): Promise<string> {
     return this.exclusive(agentId, async () => {
       const thread = this.thread(agentId);
       const { store, repos, tracker } = this.o;
       if (thread.closing) return "The close check already runs. Its result comes as a message.";
       const states = await repos.inspect(thread.slug, noCi);
+      const subtasks =
+        thread.item && tracker.enabled && !keepItemOpen
+          ? await tracker.openSubtasks(thread.item)
+          : [];
       const left = [
         ...(this.openRound(agentId) ? ["The user did not answer your questions"] : []),
         ...(thread.role === "item" && tracker.enabled && !thread.item && !thread.itemChecked
           ? ["Look in the tracker for the item of this work, and call `link_item`"]
           : []),
+        ...subtasks.map(({ id, title, status }) => `Subtask ${id} is ${status}: ${title}`),
         ...store.helpers(agentId).map((helper) => `Helper "${helper.title}" is ${helper.state}`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];
       if (left.length > 0)
-        return `The thread stays open. This is left:\n${left.map((line) => `- ${line}`).join("\n")}`;
+        return `The thread stays open. This is left:\n${left.map((line) => `- ${line}`).join("\n")}${subtasks.length > 0 ? `\n\n${prompts.SUBTASKS_LEFT}` : ""}`;
 
       const asks = await this.prompts(agentId);
       const closing: Closing = {
@@ -300,6 +309,7 @@ export class Engine {
         commits: commitMap(states),
         helperId: null,
         prompts: asks.length,
+        keepItemOpen,
         tracked: false,
         told: false,
       };
@@ -317,6 +327,7 @@ export class Engine {
         result,
         asks: asks.slice(1).slice(-60),
         commits: closing.commits,
+        keepItemOpen,
       });
       try {
         await this.help(agentId, { kind: "check", title: "Close check", prompt }, (helper) => {
@@ -383,7 +394,12 @@ export class Engine {
       if (thread.item && !closing.tracked) {
         try {
           await tracker.cost(thread.item, thread.slug, store.usage(agentId));
-          await tracker.finish(thread.item, closing.result, closing.commits);
+          await tracker.finish(
+            thread.item,
+            closing.result,
+            closing.commits,
+            closing.keepItemOpen ? "ready" : "done",
+          );
         } catch (error) {
           return this.stayOpen(thread, message(error));
         }

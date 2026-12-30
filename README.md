@@ -104,7 +104,7 @@ There are three kinds of threads:
 | Project | Owns a project or a milestone. It proposes what is next, and it opens a work thread for the item that you pick. | `opus-medium` |
 | Research | One question. The result goes to the thread that asked. | `gemini-flash` |
 
-A work thread looks in the tracker for its item when it starts, and links it. The close then sets the item to done. Two threads cannot link the same item. A work thread cannot close before it looked for an item.
+A work thread looks in the tracker for its item when it starts, and links it. The thread splits a large item into subtasks and sets the status of each one. The close sets the item to done. An open subtask keeps the thread open: the thread does it or suggests it. If the user wants to stop, the item goes back to ready. Two threads cannot link the same item. A work thread cannot close before it looked for an item.
 
 Plugins → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
 
@@ -144,7 +144,7 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
 | `name_thread` | Sets the short title of the thread. |
-| `link_item` | Links a work thread to the tracker item that it completes. |
+| `link_item` | Links a work thread to the tracker item that it works on. |
 | `ask_user` | Shows a round of questions on a card. |
 | `open_thread`, `list_threads`, `tell_thread`, `tell_parent` | Work with other threads. |
 | `close_thread` | Runs the close check. |
@@ -162,7 +162,7 @@ The agent closes the thread when the work is live, or you type `/close-thread`. 
 3. CI is green for the last commit of each repo.
 4. A `check` helper compares your requests with the result and finds nothing left.
 
-If all points pass, the plugin writes the result, the commits and the cost to the tracker item, sets the item to done, removes the worktrees and archives the workspace. If one point fails, the thread stays open and gets the list of what is left.
+If all points pass, the plugin writes the result, the commits and the cost to the tracker item, sets the item to done (or to ready, if the user stops before the item is complete), removes the worktrees and archives the workspace. If one point fails, the thread stays open and gets the list of what is left.
 
 If you archive the workspace in the app instead, Paseo warns you about unsaved work. A worktree with unsaved work stays on the disk.
 

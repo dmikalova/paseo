@@ -50,9 +50,15 @@ export function threadTools(
         .array(z.string())
         .default([])
         .describe("Repos where no CI workflow applies to the last commit"),
+      keep_item_open: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Set the item back to ready, for a later thread. Only if the user said to stop before the item is complete",
+        ),
     }),
-    execute: async ({ result, no_ci }, { agent }) => ({
-      text: await engine.close(agent.id, result, no_ci),
+    execute: async ({ result, no_ci, keep_item_open }, { agent }) => ({
+      text: await engine.close(agent.id, result, { noCi: no_ci, keepItemOpen: keep_item_open }),
     }),
   });
   const tellParent = defineAgentTool({
@@ -74,7 +80,7 @@ export function threadTools(
     name: "link_item",
     title: "Link the tracker item",
     description:
-      "Link this thread to the tracker item that it completes. The close then sets the item to done and adds the result, the commits and the cost. Only link an item if this thread does all of it. If it does a part, add a note to the item and do not link it. A second call replaces the link, and `none` removes it.",
+      "Link this thread to the tracker item that it works on. The close then adds the result, the commits and the cost, and sets the item to done if no subtask is open. If the thread does only a part of the item, link it and split the item into subtasks. A second call replaces the link, and `none` removes it.",
     input: z.object({
       item: z
         .string()

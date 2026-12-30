@@ -44,6 +44,7 @@ function setup(profiles = PROFILES) {
     trackerFails: false,
     trackerOn: false,
     closedItems: [] as string[],
+    subtasks: [] as { id: string; title: string; status: string }[],
     sendFails: false,
     findings: null as string | null,
     settings: {},
@@ -132,9 +133,10 @@ function setup(profiles = PROFILES) {
         return { title: `Title of ${item}` };
       },
       cost: async (item: string) => void tracked.push(`cost ${item}`),
-      finish: async (item: string) => {
+      openSubtasks: async () => world.subtasks,
+      finish: async (item: string, _result: string, _commits: unknown, status: string) => {
         if (world.trackerFails) throw new Error("the tracker is down");
-        tracked.push(`done ${item}`);
+        tracked.push(`${status} ${item}`);
       },
     },
     settings: async () => threadSettings.schema.parse(world.settings),
@@ -515,6 +517,25 @@ test("a thread links the item that it finds, and the close finishes it", async (
   await t.finish(agentId, "Closing");
   await t.finish(t.running(agentId)[0].agentId, "CLOSE: YES");
   assert.deepEqual(t.tracked, ["cost T-4", "done T-4"]);
+});
+
+test("an open subtask keeps the thread open until the user stops", async () => {
+  const t = setup();
+  t.world.trackerOn = true;
+  t.world.subtasks = [{ id: "T-7", title: "Android", status: "ready" }];
+  const { agentId } = await t.engine.open({ request: "a", role: "item", item: "T-4" });
+  assert.match(
+    await t.engine.close(agentId, "done"),
+    /Subtask T-7 is ready: Android[\s\S]*Suggest the others[\s\S]*keep_item_open/,
+  );
+  assert.equal(t.engine.thread(agentId).closing, null);
+
+  await t.engine.close(agentId, "done", { keepItemOpen: true });
+  await t.finish(agentId, "Closing");
+  const helper = t.running(agentId)[0].agentId;
+  assert.match(t.agents.get(helper)!.options.prompt, /back to ready/);
+  await t.finish(helper, "CLOSE: YES");
+  assert.deepEqual(t.tracked, ["cost T-4", "ready T-4"]);
 });
 
 test("a thread with no item closes after it looked", async () => {
