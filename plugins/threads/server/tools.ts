@@ -70,6 +70,19 @@ export function threadTools(
   });
   const shared = [name, ...(cards ? [ask] : []), tellParent, close];
   if (role === "research") return shared;
+  const link = defineAgentTool({
+    name: "link_item",
+    title: "Link the tracker item",
+    description:
+      "Link this thread to the tracker item that it completes. The close then sets the item to done and adds the result, the commits and the cost. Only link an item if this thread does all of it. If it does a part, add a note to the item and do not link it. A second call replaces the link.",
+    input: z.object({
+      item: z
+        .string()
+        .nullable()
+        .describe("The item, such as T-12, or null if you looked and no item matches"),
+    }),
+    execute: async ({ item }, { agent }) => ({ text: await engine.link(agent.id, item) }),
+  });
 
   return [
     defineAgentTool({
@@ -169,6 +182,8 @@ export function threadTools(
         return { text: "Sent." };
       },
     }),
+    // A project thread owns many items, and a close must not finish one of them.
+    ...(role === "item" ? [link] : []),
     ...shared,
   ];
 }

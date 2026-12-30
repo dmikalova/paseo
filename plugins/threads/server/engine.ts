@@ -124,6 +124,26 @@ export class Engine {
     return thread;
   }
 
+  /** Links a thread to its tracker item. Null records that no item matches. */
+  async link(agentId: string, wanted: string | null): Promise<string> {
+    const { store, tracker } = this.o;
+    const thread = this.thread(agentId);
+    const item = wanted?.trim().toUpperCase() || null;
+    if (item && !/^T-\d+$/.test(item)) throw new Error(`"${wanted}" is not an item such as T-12`);
+    const title = item ? (await tracker.open(item)).title : null;
+    // This comes after the read, because another thread can link in that time.
+    const holder =
+      item && store.threads().find((other) => other.item === item && other.agentId !== agentId);
+    if (holder) throw new Error(`The thread "${holder.title}" already works on ${item}`);
+    if (thread.closing) throw new Error("The close runs. Wait for its result before you link");
+    thread.item = item;
+    thread.itemChecked = true;
+    store.save();
+    return item
+      ? `This thread is linked to ${item}, "${title}". The close sets it to done.`
+      : "This thread has no tracker item.";
+  }
+
   /** Gives a thread a short title in the sidebar, its workspace and its agent. */
   async name(agentId: string, title: string): Promise<string> {
     const { store, paseo } = this.o;
@@ -256,11 +276,14 @@ export class Engine {
   close(agentId: string, result: string, noCi: string[] = []): Promise<string> {
     return this.exclusive(agentId, async () => {
       const thread = this.thread(agentId);
-      const { store, repos } = this.o;
+      const { store, repos, tracker } = this.o;
       if (thread.closing) return "The close check already runs. Its result comes as a message.";
       const states = await repos.inspect(thread.slug, noCi);
       const left = [
         ...(this.openRound(agentId) ? ["The user did not answer your questions"] : []),
+        ...(thread.role === "item" && tracker.enabled && !thread.item && !thread.itemChecked
+          ? ["Look in the tracker for the item of this work, and call `link_item`"]
+          : []),
         ...store.helpers(agentId).map((helper) => `Helper "${helper.title}" is ${helper.state}`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];

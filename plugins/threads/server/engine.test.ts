@@ -42,6 +42,8 @@ function setup(profiles = PROFILES) {
     unsaved: [] as string[],
     repos: ["alpha"],
     trackerFails: false,
+    trackerOn: false,
+    closedItems: [] as string[],
     sendFails: false,
     findings: null as string | null,
     settings: {},
@@ -122,6 +124,13 @@ function setup(profiles = PROFILES) {
         void removed.push(scratch ? slug : `${slug} but notes`),
     },
     tracker: {
+      get enabled() {
+        return world.trackerOn;
+      },
+      open: async (item: string) => {
+        if (world.closedItems.includes(item)) throw new Error(`${item} is already done`);
+        return { title: `Title of ${item}` };
+      },
       cost: async (item: string) => void tracked.push(`cost ${item}`),
       finish: async (item: string) => {
         if (world.trackerFails) throw new Error("the tracker is down");
@@ -483,6 +492,44 @@ async function closing(t: ReturnType<typeof setup>, role: "item" | "research" = 
   await t.engine.close(thread.agentId, "done");
   return thread;
 }
+
+test("a thread links the item that it finds, and the close finishes it", async () => {
+  const t = setup();
+  t.world.trackerOn = true;
+  t.world.closedItems = ["T-9"];
+  const other = await t.engine.open({ request: "b", role: "item", item: "T-5" });
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  assert.match(await t.engine.close(agentId, "done"), /call `link_item`/);
+
+  await assert.rejects(t.engine.link(agentId, "T-5"), /already works on T-5/);
+  await assert.rejects(t.engine.link(agentId, "T-9"), /already done/);
+  await assert.rejects(t.engine.link(agentId, "the bug"), /not an item/);
+  assert.equal(t.engine.thread(agentId).item, null);
+  assert.match(await t.engine.link(agentId, "t-4"), /linked to T-4, "Title of T-4"/);
+  assert.equal(new Store(t.file).state.threads[agentId].item, "T-4");
+  // The holder of an item can link it again.
+  await t.engine.link(other.agentId, "T-5");
+
+  assert.match(await t.engine.close(agentId, "done"), /close check now looks/);
+  await assert.rejects(t.engine.link(agentId, null), /close runs/);
+  await t.finish(agentId, "Closing");
+  await t.finish(t.running(agentId)[0].agentId, "CLOSE: YES");
+  assert.deepEqual(t.tracked, ["cost T-4", "done T-4"]);
+});
+
+test("a thread with no item closes after it looked", async () => {
+  const t = setup();
+  t.world.trackerOn = true;
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  await t.engine.link(agentId, null);
+  assert.match(await t.engine.close(agentId, "done"), /close check now looks/);
+  const names = (role: "item" | "parent" | "research") =>
+    threadTools(t.engine, t.options.repos, { role, cards: true }).map(({ name }) => name);
+  assert.deepEqual(
+    (["item", "parent", "research"] as const).map((role) => names(role).includes("link_item")),
+    [true, false, false],
+  );
+});
 
 test("a request during the close check keeps the thread open", async () => {
   const t = setup();

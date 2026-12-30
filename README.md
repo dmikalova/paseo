@@ -104,6 +104,8 @@ There are three kinds of threads:
 | Project | Owns a project or a milestone. It proposes what is next, and it opens a work thread for the item that you pick. | `opus-medium` |
 | Research | One question. The result goes to the thread that asked. | `gemini-flash` |
 
+A work thread looks in the tracker for its item when it starts, and links it. The close then sets the item to done. Two threads cannot link the same item. A work thread cannot close before it looked for an item.
+
 Plugins → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
 
 ### Threads in the sidebar
@@ -142,6 +144,7 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
 | `name_thread` | Sets the short title of the thread. |
+| `link_item` | Links a work thread to the tracker item that it completes. |
 | `ask_user` | Shows a round of questions on a card. |
 | `open_thread`, `list_threads`, `tell_thread`, `tell_parent` | Work with other threads. |
 | `close_thread` | Runs the close check. |

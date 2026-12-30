@@ -3,10 +3,23 @@ import type { Usage } from "./state.ts";
 
 /** Writes the outcome of a thread to its item, through the tasks command. */
 export class Tracker {
+  // An instance without a token has no tracker.
+  readonly enabled: boolean;
   private readonly run: Runner;
 
-  constructor(run: Runner = defaultRun) {
+  constructor(run: Runner = defaultRun, env: NodeJS.ProcessEnv = process.env) {
     this.run = run;
+    this.enabled = Boolean(env.TASKS_TOKEN || env.TASKS_TOKEN_FILE);
+  }
+
+  /** Reads an open item. Throws if it does not exist or is closed. */
+  async open(item: string): Promise<{ title: string }> {
+    const { title, status } = JSON.parse(await this.tasks(["show", item, "--json"])) as {
+      title: string;
+      status: string;
+    };
+    if (status === "done" || status === "dropped") throw new Error(`${item} is already ${status}`);
+    return { title };
   }
 
   async cost(item: string, thread: string, usage: Usage[]): Promise<void> {
@@ -41,9 +54,10 @@ export class Tracker {
     await this.tasks(["status", item, "done"]);
   }
 
-  private async tasks(args: string[], input?: string): Promise<void> {
+  private async tasks(args: string[], input?: string): Promise<string> {
     const result = await this.run("tasks", args, { cwd: "/", input, timeoutMs: 30_000 });
     if (result.code !== 0)
       throw new Error(`tasks ${args[0]} failed: ${result.output.trim().slice(-500)}`);
+    return result.output;
   }
 }

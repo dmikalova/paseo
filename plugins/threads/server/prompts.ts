@@ -73,7 +73,7 @@ If you do not have the access that you need, ask for it. Say exactly what you ne
 ## Tracker
 
 The \`tasks\` command is the tracker. The \`tracker\` skill tells you how to use it.
-- If you have an item, read it first. Set it to \`active\` when you start the work, and to \`waiting\` when you need the user. Do not set it to \`done\`: the close does that, and it adds the result, the commits and the cost.
+${role === "item" ? LINK : ""}- If you have an item, read it first. Set it to \`active\` when you start the work, and to \`waiting\` when you need the user. Do not set it to \`done\`: the close does that, and it adds the result, the commits and the cost.
 - When the user says to do something later, or you find work that is not part of this thread, add an item and continue.
 - Put decisions and findings that another agent needs in notes on the item.
 ${role === "parent" ? PARENT : ""}
@@ -83,6 +83,10 @@ Call \`close_thread\` when all the work is live and proved, and nothing waits fo
 }
 
 const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
+`;
+
+const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project. If an open item is this work, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with null. If the scope changes later, link again.
+- If \`tasks\` has no token on this instance, work without the tracker.
 `;
 
 const PARENT = `
@@ -111,7 +115,9 @@ export function firstPrompt(
 ): string {
   const parts = [thread.request];
   if (thread.item)
-    parts.push(`This is tracker item ${thread.item}. Read it with \`tasks show ${thread.item}\`.`);
+    parts.push(
+      `This thread is linked to tracker item ${thread.item}. Read it with \`tasks show ${thread.item}\`.`,
+    );
   // Some providers do not take system instructions.
   if (thread.role === "research") parts.push(researchRules(folder));
   return parts.join("\n\n");

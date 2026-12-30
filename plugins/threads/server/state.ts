@@ -26,6 +26,8 @@ export interface Thread {
   role: Role;
   request: string;
   item: string | null;
+  // The agent looked in the tracker for an item of this work.
+  itemChecked?: boolean;
   parentAgentId: string | null;
   startedAt: string;
   // The last message or answer of the user. A new thread has none.
