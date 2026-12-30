@@ -1,9 +1,40 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import { mustRun, run as defaultRun, type Runner } from "./exec.ts";
+import { stripVTControlCharacters } from "node:util";
+import { mustRun, run as defaultRun, tail, type Runner } from "./exec.ts";
+import type { MergePolicy } from "./prompts.ts";
 
 const SETTINGS = ".claude";
+const HOOK_LIMIT_MS = 30 * 60_000;
+const HOOK_CONFIG = /^\.?lefthook\.(?:ya?ml|jsonc?|toml)$/;
+// Git shows this name in the error of a push.
+const NO_PUSH = "use-the-land-tool::";
+// Claude Code obeys these also in the bypass mode. The push URL stops the rest.
+const DENY_PUSH = [
+  "Bash(git push:*)",
+  "Bash(git send-pack:*)",
+  "Bash(git remote set-url:*)",
+  "Bash(git config *pushurl*)",
+  "Bash(gh repo sync:*)",
+  "Bash(gh repo create *--push*)",
+  "Bash(gh api *git/refs*)",
+  "Bash(gh api *PUT*contents*)",
+  "Bash(gh api *contents*PUT*)",
+  "Bash(gh api *DELETE*contents*)",
+  "Bash(gh api *contents*DELETE*)",
+  "Bash(gh api *createCommitOnBranch*)",
+];
+// A repair that touches one of these can make a check weaker.
+const CHECK_FILE =
+  /_test\.|\.(?:test|spec)\.|(?:^|\/)(?:testdata|__tests__|tests?|magefiles|\.github)\/|golangci|lefthook|mklv\.config|eslint|oxlint|oxfmt|vite\.config|vitest|tsconfig|gitleaks|commitlint|markdownlint|ruleguard/i;
+const CHECK_OFF =
+  /nolint|(?:eslint|oxlint|markdownlint)-disable|@ts-(?:ignore|expect-error|nocheck)|deno-lint-ignore|gitleaks:allow/;
+
+/** The result of one step of a landing. `sha` is the commit that passed. */
+export type LandStep =
+  | { kind: "ok"; sha: string }
+  | { kind: "conflict" | "check" | "moved" | "stop"; text: string };
 
 export interface RepoState {
   repo: string;
@@ -60,12 +91,18 @@ export class Repos {
     return folder;
   }
 
-  /** Turns off the subagent tools of Claude Code. Paseo and the thread cannot see such an agent. */
+  /**
+   * Turns off the subagent tools of Claude Code, because Paseo and the thread
+   * cannot see such an agent. Also turns off each push that is not a landing.
+   */
   async guard(slug: string): Promise<void> {
     const dir = join(this.folder(slug), SETTINGS);
     await mkdir(dir, { recursive: true });
-    const deny = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents"];
+    const deny = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents", ...DENY_PUSH];
     await writeFile(join(dir, "settings.json"), JSON.stringify({ permissions: { deny } }));
+    // A worktree from an older version of the plugin can still push.
+    for (const repo of this.of(slug))
+      await this.exclusive(repo, () => this.blockPush(join(this.folder(slug), repo)));
   }
 
   /** The findings file of a research thread, if it wrote one. */
@@ -84,7 +121,10 @@ export class Repos {
   }
 
   /** Makes the worktree of a repo, or returns the one that exists. */
-  async add(slug: string, input: string): Promise<{ path: string; created: boolean }> {
+  async add(
+    slug: string,
+    input: string,
+  ): Promise<{ path: string; created: boolean; problem?: string }> {
     const match = NAME.exec(input);
     if (!match || match[2] === "." || match[2] === "..")
       throw new Error(`"${input}" is not a repo. Use a name such as "den" or "owner/den".`);
@@ -131,8 +171,10 @@ export class Repos {
         );
         await this.git(clone, "update-ref", startRef(slug), `origin/${base}`);
       }
+      await this.blockPush(path);
       await this.trust(path);
-      return { path, created: true };
+      const problem = await this.installHooks(path);
+      return { path, created: true, ...(problem ? { problem } : {}) };
     });
   }
 
@@ -172,6 +214,7 @@ export class Repos {
         if (!removed) return void kept.push(repo);
         await this.run("git", ["branch", "-D", branchOf(slug)], { cwd: clone });
         await this.run("git", ["update-ref", "-d", startRef(slug)], { cwd: clone });
+        await this.run("git", ["update-ref", "-d", landedRef(slug)], { cwd: clone });
       });
     }
     const folder = resolve(this.folder(slug));
@@ -181,6 +224,153 @@ export class Repos {
         await rm(folder, { recursive: true, force: true });
     }
     return kept;
+  }
+
+  // ---- Landing --------------------------------------------------------------
+
+  /** Says why a landing cannot start, or returns null. */
+  async landProblem(slug: string, repo: string): Promise<string | null> {
+    const dir = join(this.folder(slug), repo);
+    if (await this.rebasing(dir)) return "A rebase is open. Finish it or abort it first";
+    if (await this.git(dir, "status", "--porcelain")) return "Commit all changes first";
+    await this.git(dir, "fetch", "--quiet", "origin");
+    const base = await this.base(dir);
+    if ((await this.count(dir, `origin/${base}..HEAD`)) === 0)
+      return `There is no commit that ${base} does not have`;
+    return null;
+  }
+
+  /** Rebases the work on the newest default branch. */
+  async update(slug: string, repo: string, merge: MergePolicy): Promise<LandStep> {
+    const dir = join(this.folder(slug), repo);
+    await this.git(dir, "fetch", "--quiet", "origin");
+    if (await this.rebasing(dir)) return this.conflict(dir);
+    const dirty = await this.git(dir, "status", "--porcelain");
+    if (dirty) return { kind: "check", text: `These files are not committed:\n${dirty}` };
+    if (merge === "pull_request") {
+      const strange = await this.strangeCommits(slug, dir);
+      if (strange) return { kind: "stop", text: strange };
+    }
+    const base = await this.base(dir);
+    const rebase = await this.run("git", ["rebase", `origin/${base}`], { cwd: dir });
+    if (rebase.code !== 0)
+      return (await this.rebasing(dir))
+        ? this.conflict(dir)
+        : { kind: "stop", text: `The rebase failed: ${tail(rebase.output, 20)}` };
+    return { kind: "ok", sha: await this.git(dir, "rev-parse", "HEAD") };
+  }
+
+  /** Runs the full pre-commit hook on the commit that the push will send. */
+  async check(slug: string, repo: string): Promise<LandStep> {
+    const dir = join(this.folder(slug), repo);
+    const sha = await this.git(dir, "rev-parse", "HEAD");
+    if (hasHooks(dir)) {
+      // Nothing is staged now, and without --all-files the hook skips its commands.
+      const hook = await this.run(
+        "lefthook",
+        ["run", "pre-commit", "--all-files", "--no-auto-install"],
+        { cwd: dir, timeoutMs: HOOK_LIMIT_MS },
+      );
+      if (hook.code !== 0) return { kind: "check", text: tail(plain(hook.output), 150) };
+    }
+    const dirty = await this.git(dir, "status", "--porcelain");
+    if (dirty)
+      return {
+        kind: "check",
+        text: `The hook passed, but these files are not committed. A formatter of the hook can have changed them:\n${dirty}`,
+      };
+    if ((await this.git(dir, "rev-parse", "HEAD")) !== sha)
+      return { kind: "moved", text: "The worktree got a new commit during the check" };
+    return { kind: "ok", sha };
+  }
+
+  /** Pushes the checked commit: to the default branch, or to the branch of the thread. */
+  async publish(slug: string, repo: string, merge: MergePolicy, sha: string): Promise<LandStep> {
+    const dir = join(this.folder(slug), repo);
+    const url = await this.git(dir, "remote", "get-url", "origin");
+    const own = `refs/heads/${branchOf(slug)}`;
+    const args =
+      merge === "push"
+        ? [url, `${sha}:refs/heads/${await this.base(dir)}`]
+        : [
+            // A rebase changes the commits of the branch, so its push needs force.
+            `--force-with-lease=${own}:${await this.remoteSha(dir, own)}`,
+            url,
+            `${sha}:${own}`,
+          ];
+    const push = await this.run("git", ["push", ...args], { cwd: dir });
+    if (push.code !== 0) {
+      const text = tail(push.output, 20);
+      // "[remote rejected]" is a rule of the server, and a retry does not help.
+      return { kind: /\[rejected\]/.test(push.output) ? "moved" : "stop", text };
+    }
+    if (merge === "pull_request") await this.git(dir, "update-ref", landedRef(slug), sha);
+    // A push to a URL does not move the remote refs that the close reads.
+    await this.run("git", ["fetch", "--quiet", "origin"], { cwd: dir });
+    return { kind: "ok", sha };
+  }
+
+  /** Names what a repair changed that can make a check weaker. */
+  async weakened(slug: string, repo: string, from: string): Promise<string[]> {
+    const dir = join(this.folder(slug), repo);
+    const files = (await this.git(dir, "diff", "--name-only", from, "HEAD")).split("\n");
+    const added = (await this.git(dir, "diff", "--unified=0", from, "HEAD"))
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++") && CHECK_OFF.test(line));
+    return [...files.filter((file) => CHECK_FILE.test(file)), ...added.map((line) => line.trim())];
+  }
+
+  head(slug: string, repo: string): Promise<string> {
+    return this.git(join(this.folder(slug), repo), "rev-parse", "HEAD");
+  }
+
+  private async conflict(dir: string): Promise<LandStep> {
+    return { kind: "conflict", text: await this.git(dir, "status") };
+  }
+
+  private async rebasing(dir: string): Promise<boolean> {
+    for (const name of ["rebase-merge", "rebase-apply"])
+      if (existsSync(resolve(dir, await this.git(dir, "rev-parse", "--git-path", name))))
+        return true;
+    return false;
+  }
+
+  private async remoteSha(dir: string, ref: string): Promise<string> {
+    return (await this.git(dir, "ls-remote", "origin", ref)).split("\t")[0];
+  }
+
+  // A forced push must not remove commits that somebody added to the pull request.
+  private async strangeCommits(slug: string, dir: string): Promise<string | null> {
+    const branch = branchOf(slug);
+    const remote = await this.remoteSha(dir, `refs/heads/${branch}`);
+    if (!remote) return null;
+    const known = await this.run("git", ["rev-parse", "--verify", "--quiet", landedRef(slug)], {
+      cwd: dir,
+    });
+    if (known.output.trim() === remote) return null;
+    const contains = await this.run("git", ["merge-base", "--is-ancestor", remote, "HEAD"], {
+      cwd: dir,
+    });
+    if (contains.code !== 0)
+      return `The remote branch ${branch} has commits that this worktree does not have. Look at them with \`git log HEAD..origin/${branch}\`, bring them in, and land again.`;
+    // After the rebase, HEAD does not contain these commits any more.
+    await this.git(dir, "update-ref", landedRef(slug), remote);
+    return null;
+  }
+
+  // The config of the worktree leaves the shared clone and the other threads alone.
+  private async blockPush(dir: string): Promise<void> {
+    await this.git(dir, "config", "extensions.worktreeConfig", "true");
+    await this.git(dir, "config", "--worktree", "remote.origin.pushurl", NO_PUSH);
+  }
+
+  // The hooks are in the shared clone, so one install is for all its worktrees.
+  private async installHooks(dir: string): Promise<string | null> {
+    if (!hasHooks(dir)) return null;
+    const install = await this.run("lefthook", ["install"], { cwd: dir });
+    return install.code === 0
+      ? null
+      : `The git hooks are not installed: ${tail(plain(install.output), 5)}`;
   }
 
   private async inspectRepo(slug: string, repo: string, noCi: boolean): Promise<RepoState> {
@@ -358,6 +548,19 @@ export class Repos {
 // A ref survives a rename of the branch, which moves the branch config.
 function startRef(slug: string): string {
   return `refs/threads/${slug}`;
+}
+
+// The last commit that a landing pushed to the branch of the thread.
+function landedRef(slug: string): string {
+  return `refs/landed/${slug}`;
+}
+
+function hasHooks(dir: string): boolean {
+  return readdirSync(dir).some((name) => HOOK_CONFIG.test(name));
+}
+
+function plain(text: string): string {
+  return stripVTControlCharacters(text);
 }
 
 export function branchOf(slug: string): string {

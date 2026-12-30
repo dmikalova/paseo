@@ -143,6 +143,7 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook. The result comes back as a message. |
 | `list_helpers`, `tell_helper`, `stop_helper` | Show the helpers of the thread, send a worker its next message, and end a helper. |
 | `name_thread` | Sets the short title of the thread. |
 | `link_item` | Links a work thread to the tracker item that it works on. |
@@ -157,6 +158,25 @@ A `worker` does one part of the work in one repo. It commits, but it does not pu
 Claude Code has its own tools for subagents. The plugin turns them off in the folder of each thread, in `.claude/settings.json`. Paseo does not see such a subagent, a restart ends it, and the report of a helper that it starts goes to the thread and not to the subagent.
 
 One local helper runs at a time on the instance, because the model server answers one request at a time. The other local helpers wait in a queue.
+
+### Land a repo
+
+`land` is the only way for a thread to push. The plugin does these steps:
+
+1. It rebases on the remote default branch.
+2. It runs the full pre-commit hook on the result (`lefthook run pre-commit --all-files`). A repo without a lefthook config has no hook to run.
+3. It pushes the commit that passed. If another push came first, it starts again.
+
+If the rebase has a conflict or the hook fails, a `fix` helper repairs it, and the landing starts again. The default profile of the helper is `sonnet-medium`. After 3 repairs, or if the repair is not clear, the thread asks you. If a repair changes logic, tests or the config of a check, the thread must review it before the next landing.
+
+Two parts block all other pushes:
+
+- The push URL of each worktree is not valid. This also stops a script, and a push that `gh` makes with git.
+- `.claude/settings.json` in the thread folder denies `git push` and the `gh` commands that write to a branch. Claude Code obeys it also in the bypass mode.
+
+`gh pr create` and `gh pr merge` still work. The block stops the habit of an agent, not an attack: an agent can change the config of its worktree.
+
+`add_repo` installs the git hooks of the repo, so a commit runs them too.
 
 ### Close a thread
 
@@ -179,7 +199,7 @@ If a usage limit stops a turn, the plugin continues it after the limit resets. I
 
 | Variable | Meaning |
 | --- | --- |
-| `PASEO_THREADS_MERGE` | `push`: the thread pushes to the default branch after its review and checks. Any other value: the thread opens a pull request, and a person merges it. |
+| `PASEO_THREADS_MERGE` | `push`: `land` pushes to the default branch. Any other value: `land` pushes the branch of the thread, the thread opens a pull request, and a person merges it. |
 | `PASEO_THREADS_CLONES` | The folder of the shared clones. The default is `/workspace`. |
 | `TASKS_TOKEN` | The agent token of the tracker. The `tasks` command reads it. |
 

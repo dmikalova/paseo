@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { threadSettings } from "../shared/contracts.ts";
 import { nest } from "../shared/nest.ts";
 import { Engine, finalText, type EngineOptions } from "./engine.ts";
-import type { RepoState } from "./repos.ts";
-import { mayClose, threadPrompt } from "./prompts.ts";
+import type { LandStep, RepoState } from "./repos.ts";
+import { fixVerdict, mayClose, threadPrompt } from "./prompts.ts";
 import { addUsage, Store } from "./state.ts";
 import { threadTools } from "./tools.ts";
 
@@ -48,7 +48,13 @@ function setup(profiles = PROFILES) {
     sendFails: false,
     findings: null as string | null,
     settings: {},
+    // The results of the next steps of a landing. An empty list means that each step is good.
+    steps: [] as LandStep[],
+    landed: [] as string[],
+    landProblem: null as string | null,
+    weakened: [] as string[],
   };
+  const good: LandStep = { kind: "ok", sha: "abcdef1234567890" };
   let workspaces = 0;
   const create = async (options: FakeAgent["options"]) => {
     agents.set(options.agentId, {
@@ -121,6 +127,16 @@ function setup(profiles = PROFILES) {
       findings: () => world.findings,
       inspect: async () => world.states,
       unsaved: async () => world.unsaved,
+      landProblem: async () => world.landProblem,
+      update: async () => (world.steps[0]?.kind === "conflict" ? world.steps.shift()! : good),
+      check: async () => (world.steps[0]?.kind === "check" ? world.steps.shift()! : good),
+      publish: async (_slug: string, repo: string) => {
+        const step = world.steps.shift() ?? good;
+        if (step.kind === "ok") world.landed.push(repo);
+        return step;
+      },
+      head: async () => "before",
+      weakened: async () => world.weakened,
       remove: async (slug: string, { scratch }: { scratch: boolean }) =>
         void removed.push(scratch ? slug : `${slug} but notes`),
     },
@@ -698,4 +714,144 @@ test("a report that fails to arrive is sent again", async () => {
   await t.engine.tick();
   assert.match(t.agents.get(thread.agentId)!.sent[0], /one bug/);
   assert.equal(t.options.store.helpers().length, 0);
+});
+
+// The steps of a landing run after the tool returned.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+async function landing(steps: LandStep[]) {
+  const t = setup();
+  t.world.steps = steps;
+  const { agentId } = await t.engine.open({ request: "a", role: "item" });
+  assert.match(await t.engine.land(agentId, "alpha"), /End your turn/);
+  await settle();
+  const fixer = () => t.running(agentId).find(({ kind }) => kind === "fix")!;
+  const repair = async (report: string) => {
+    await t.finish(fixer().agentId, report);
+    await settle();
+  };
+  return { ...t, agentId, fixer, repair, sent: t.agents.get(agentId)!.sent };
+}
+
+const FAILED: LandStep = { kind: "check", text: "lint failed" };
+
+test("a good landing pushes and tells the thread", async () => {
+  const t = await landing([]);
+  assert.deepEqual(t.world.landed, ["alpha"]);
+  assert.equal(t.sent.length, 1);
+  assert.match(t.sent[0], /alpha landed at abcdef1234\. It is on the default branch/);
+  assert.deepEqual(t.options.store.state.landings, {});
+});
+
+test("a failed hook goes to a Sonnet helper, and its repair lands", async () => {
+  const t = await landing([FAILED]);
+  assert.deepEqual(t.world.landed, []);
+  const { options } = t.agents.get(t.fixer().agentId)!;
+  assert.equal((options.config as { provider: string }).provider, "claude/sonnet");
+  assert.match(options.prompt, /Work in \/threads\/a\/alpha[\s\S]*Do not weaken[\s\S]*lint failed/);
+  assert.match(await t.engine.close(t.agentId, "done"), /The landing of alpha runs/);
+  await assert.rejects(t.engine.land(t.agentId, "alpha"), /already runs/);
+  await t.repair("Fixed the import.\nFIX: DONE");
+  assert.deepEqual(t.world.landed, ["alpha"]);
+  assert.match(t.sent.at(-1)!, /made these repairs[\s\S]*Fixed the import/);
+});
+
+test("a conflict goes to a helper too", async () => {
+  const t = await landing([{ kind: "conflict", text: "both modified: x" }]);
+  assert.match(t.agents.get(t.fixer().agentId)!.options.prompt, /rebase --continue/);
+  await t.repair("FIX: DONE");
+  assert.deepEqual(t.world.landed, ["alpha"]);
+});
+
+test("the user decides after 3 repairs, or when the repair is not clear", async () => {
+  const many = await landing([FAILED, FAILED, FAILED, FAILED]);
+  for (const n of [1, 2, 3]) await many.repair(`try ${n}\nFIX: DONE`);
+  assert.equal(many.fixer(), undefined);
+  assert.match(many.sent.at(-1)!, /after 3 repairs[\s\S]*Ask the user[\s\S]*try 1[\s\S]*try 3/);
+  const unclear = await landing([FAILED]);
+  await unclear.repair("Keep the old price?\nFIX: ASK");
+  assert.match(unclear.sent.at(-1)!, /needs a decision[\s\S]*Keep the old price/);
+  for (const t of [many, unclear]) assert.deepEqual(t.world.landed, []);
+});
+
+test("a repair that changes logic or tests needs a review before the push", async () => {
+  const logic = await landing([FAILED]);
+  await logic.repair("FIX: REVIEW");
+  const tests = await landing([FAILED]);
+  tests.world.weakened = ["a_test.go"];
+  await tests.repair("FIX: DONE");
+  assert.match(tests.sent.at(-1)!, /a_test\.go/);
+  for (const t of [logic, tests]) {
+    assert.match(t.sent.at(-1)!, /Start a `review` helper/);
+    assert.deepEqual(t.world.landed, []);
+  }
+});
+
+test("a lost race starts again without a repair, and a refusal of the server stops", async () => {
+  const moved: LandStep = { kind: "moved", text: "[rejected]" };
+  const raced = await landing([moved, moved]);
+  assert.deepEqual(raced.world.landed, ["alpha"]);
+  const endless = await landing(Array.from({ length: 9 }, () => moved));
+  assert.match(endless.sent[0], /moved 6 times/);
+  const refused = await landing([{ kind: "stop", text: "protected branch" }]);
+  assert.match(refused.sent[0], /nothing was pushed\. protected branch/);
+});
+
+test("a landing needs committed work and no helper that still changes the repo", async () => {
+  const { engine, world } = setup();
+  const { agentId } = await engine.open({ request: "a", role: "item" });
+  await assert.rejects(engine.land(agentId, "beta"), /add_repo/);
+  world.landProblem = "Commit all changes first";
+  await assert.rejects(engine.land(agentId, "alpha"), /Commit all changes/);
+  world.landProblem = null;
+  await engine.help(agentId, { kind: "worker", title: "w", prompt: "p", repo: "alpha" });
+  await assert.rejects(engine.land(agentId, "alpha"), /still changes alpha/);
+});
+
+test("a stop of the fix helper stops the landing", async () => {
+  const t = await landing([FAILED]);
+  await t.engine.stopHelper(t.agentId, t.fixer().agentId);
+  await t.engine.tick();
+  await settle();
+  assert.deepEqual(t.options.store.state.landings, {});
+  assert.deepEqual(t.world.landed, []);
+});
+
+test("a landing continues after a restart, and its result is not lost", async () => {
+  const t = await landing([FAILED]);
+  t.world.sendFails = true;
+  // The daemon stopped, and the helper is gone.
+  delete t.options.store.state.helpers[t.fixer().agentId];
+  t.options.store.save();
+  const store = new Store(t.file);
+  const engine = new Engine({ ...t.options, store });
+  await engine.tick();
+  await settle();
+  assert.deepEqual(t.world.landed, ["alpha"]);
+  assert.equal(t.sent.length, 0);
+  t.world.sendFails = false;
+  await engine.tick();
+  assert.match(t.sent[0], /alpha landed/);
+  assert.deepEqual(t.world.landed, ["alpha"]);
+  assert.deepEqual(store.state.landings, {});
+});
+
+test("an archive during the check stops the push", async () => {
+  const t = setup();
+  const thread = await t.engine.open({ request: "a", role: "item" });
+  let checked = () => {};
+  t.options.repos.check = () =>
+    new Promise((resolve) => (checked = () => resolve({ kind: "ok", sha: "abc" })));
+  await t.engine.land(thread.agentId, "alpha");
+  await settle();
+  await t.engine.archived(thread.workspaceId);
+  checked();
+  await settle();
+  assert.deepEqual(t.world.landed, []);
+});
+
+test("no clear repair verdict means a review", () => {
+  assert.equal(fixVerdict("ok\n**FIX: DONE**"), "DONE");
+  assert.equal(fixVerdict("FIX: DONE\nFIX: ASK (which?)"), "ASK");
+  assert.equal(fixVerdict("all good"), "REVIEW");
 });

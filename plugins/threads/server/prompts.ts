@@ -4,16 +4,18 @@ import type { Helper, Thread } from "./state.ts";
 /** How finished work gets to the default branch on this instance. */
 export type MergePolicy = "push" | "pull_request";
 
+const LAND =
+  "It rebases on the remote default branch, runs the full pre-commit hook, and gives a conflict or a failure to a `fix` helper. It is the only way to push: `git push` and the pushes of `gh` are blocked, and you must not work around that. End your turn after the call, and do not change the worktree until the result comes as a message.";
+
 const MERGE: Record<MergePolicy, string> = {
   push: `- Land the work on the default branch yourself. No person reviews it. Before each push:
   1. Run the check command of the repo. It must pass.
   2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
-  3. Rebase on the remote default branch. If the rebase brings changes, run the check again.
-  4. Push with \`git push origin HEAD:<default branch>\`. Do not force.`,
+  3. Call \`land\`. ${LAND} It pushes to the default branch.`,
   pull_request: `- A person reviews each change. Do not push to the default branch, and do not merge. For each repo:
   1. Run the check command of the repo. It must pass.
   2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
-  3. Rebase on the remote default branch, push your thread branch, and open a pull request.
+  3. Call \`land\`. ${LAND} It pushes your thread branch. Then open a pull request with \`gh pr create\`, if there is none.
   4. Tell the user which pull requests need a review. Answer the comments, and wait for the merge.`,
 };
 
@@ -136,12 +138,50 @@ const HELPER: Record<HelperKind, string> = {
   worker: `You own the part of the work that is described below, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Change only this repo. Run its check command until it passes, and commit. Do not push: the agent that asked does the review, the push and the deploy. Do not wait for a review or for another agent. When the part is committed, or when you need a decision, end your turn with a report. Say what you changed, the commit, what you ran, and what is open. More messages can come after your report. Do not weaken a test or a check to make it pass.`,
   build: `Make the change that is described below, and only that change. Run the checks that it names. Do not commit and do not push. If you cannot finish, say what stops you. Do not weaken a test or a check to make it pass.`,
   review: `You are an adversarial reviewer. Assume that the change has a bug, and find it. Look at correctness, security, data loss, concurrency, error paths, and effects on callers and on other repos. Read the code around the diff. Do not change files. Report only problems that you can support with a concrete case that goes wrong. Give file, line, case and fix for each one, the worst first. Do not report style. If you find nothing, say which cases you tried.`,
+  fix: `You repair one thing that stops a push, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Make the smallest change that repairs the cause. Commit it with a conventional-commit message. Do not push: a program runs the hook again and pushes after your report. Leave no uncommitted file and no open rebase.
+
+Do not weaken a test or a check to make it pass. Do not change what a test expects, do not skip a test, do not change the config of a linter, and do not add a comment that turns a rule off. Do not use \`--no-verify\`. If the only way is one of these, or if you must guess what the user wants, change nothing and report ASK.
+
+End your report with exactly one of these lines:
+FIX: DONE (the repair is clear, and it does not change what the program does)
+FIX: REVIEW (the repair is complete, but it changes logic, so somebody must review it)
+FIX: ASK (it is not clear what is right. Put the question, the options and your recommendation before the line)`,
   check: `Check the thing that is described below. Do not change files. Report what you ran and what you saw. Report a failure as a failure.`,
   research: `Answer the question below. Do not change files. Start with the answer. Give a source for each claim. Say what you could not confirm.`,
 };
 
 export function helperPrompt(kind: HelperKind, prompt: string): string {
   return `${HELPER[kind]}\n\nYour last message is your report. The agent that asked sees only that message.\n\n---\n\n${prompt}`;
+}
+
+/** The task of a `fix` helper. */
+export function fixPrompt(options: {
+  kind: "conflict" | "check";
+  text: string;
+  request: string;
+  fixes: string[];
+}): string {
+  const { kind, text, request, fixes } = options;
+  const task =
+    kind === "conflict"
+      ? `A rebase on the remote default branch stopped at a conflict. Read both sides and their commits, and keep the purpose of both. Then \`git add\` the files and continue with \`GIT_EDITOR=true git rebase --continue\`, until the rebase is complete. Do not abort it, and do not drop a commit. During the rebase, "ours" is the default branch and "theirs" is the work of the thread. If you report ASK, leave the rebase open.`
+      : `The full pre-commit hook failed. Run it again with \`lefthook run pre-commit --all-files\`. Repair the cause, and run it until it passes.`;
+  return [
+    task,
+    `The output:\n\n\`\`\`\n${text}\n\`\`\``,
+    `The work of the thread is about this request:\n${clip(request, 2000)}`,
+    ...(fixes.length > 0
+      ? [`Earlier repairs in this landing did not solve it:\n\n${fixes.join("\n\n---\n\n")}`]
+      : []),
+  ].join("\n\n");
+}
+
+export type FixVerdict = "DONE" | "REVIEW" | "ASK";
+
+/** Reads the verdict of a repair. No clear verdict needs a review. */
+export function fixVerdict(report: string): FixVerdict {
+  const verdicts = [...report.matchAll(/^\W*FIX: (DONE|REVIEW|ASK)\b/gm)];
+  return (verdicts.at(-1)?.[1] as FixVerdict | undefined) ?? "REVIEW";
 }
 
 export function helperReport(helper: Helper, text: string, failure: string | null): string {

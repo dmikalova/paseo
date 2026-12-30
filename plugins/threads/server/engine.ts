@@ -13,7 +13,14 @@ import type {
 import { limitResume } from "./limits.ts";
 import * as prompts from "./prompts.ts";
 import type { RepoState, Repos } from "./repos.ts";
-import { addUsage, type Closing, type Helper, type Store, type Thread } from "./state.ts";
+import {
+  addUsage,
+  type Closing,
+  type Helper,
+  type Landing,
+  type Store,
+  type Thread,
+} from "./state.ts";
 import type { Tracker } from "./tracker.ts";
 
 type Paseo = PluginServerContext["paseo"];
@@ -53,12 +60,17 @@ export interface OpenThread {
 const IDLE_READINGS = 2;
 // A background command that never ends must not hold a slot forever.
 const HELPER_LIMIT_MS = 3 * 60 * 60_000;
+// More repairs than this mean that the user must decide.
+const FIX_TRIES = 3;
+// How often another push can come first before the landing gives up.
+const MOVES = 5;
 
 /** Opens, helps, pauses and closes the threads. */
 export class Engine {
   private readonly o: EngineOptions;
   private readonly chains = new Map<string, Promise<unknown>>();
   private readonly starting = new Set<string>();
+  private readonly landing = new Set<string>();
 
   constructor(options: EngineOptions) {
     this.o = options;
@@ -300,6 +312,7 @@ export class Engine {
           .helpers(agentId)
           .filter((helper) => helper.state !== "idle")
           .map((helper) => `Helper "${helper.title}" is ${helper.state}`),
+        ...this.landings(agentId).map(({ repo }) => `The landing of ${repo} runs`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];
       if (left.length > 0)
@@ -453,6 +466,195 @@ export class Engine {
     await this.dispatch();
   }
 
+  // ---- Landing --------------------------------------------------------------
+
+  /** Starts the push of a repo. The result comes to the thread as a message. */
+  async land(agentId: string, repo: string): Promise<string> {
+    const { store, repos } = this.o;
+    const thread = this.thread(agentId);
+    const key = `${agentId}/${repo}`;
+    const check = () => {
+      if (thread.closing) throw new Error("The close check runs. Wait for its result");
+      if (store.state.landings[key])
+        throw new Error(`The landing of ${repo} already runs. Its result comes as a message`);
+      const cwd = `${repos.folder(thread.slug)}/${repo}`;
+      const busy = store
+        .helpers(agentId)
+        .find(
+          ({ kind, cwd: at, state }) =>
+            (kind === "worker" || kind === "build") && at === cwd && state !== "idle",
+        );
+      if (busy) throw new Error(`The helper "${busy.title}" still changes ${repo}`);
+    };
+    if (!repos.of(thread.slug).includes(repo))
+      throw new Error(`This thread has no worktree of "${repo}". Call add_repo first.`);
+    check();
+    const problem = await repos.landProblem(thread.slug, repo);
+    if (problem) throw new Error(problem);
+    // A second call can come while the first one reads the repo.
+    check();
+    store.state.landings[key] = {
+      id: randomUUID(),
+      thread: agentId,
+      repo,
+      phase: "running",
+      helperId: null,
+      head: null,
+      tries: 0,
+      moves: 0,
+      fixes: [],
+      outcome: null,
+    };
+    store.save();
+    void this.advance(key);
+    return `The landing of ${repo} runs. End your turn, and do not change the worktree. The result comes as a message.`;
+  }
+
+  private landings(agentId: string): Landing[] {
+    return Object.values(this.o.store.state.landings).filter(({ thread }) => thread === agentId);
+  }
+
+  // A daemon stop can end this at each step. The next tick then starts it again.
+  private async advance(key: string): Promise<void> {
+    const landing = this.o.store.state.landings[key];
+    if (!landing || this.landing.has(key)) return;
+    this.landing.add(key);
+    try {
+      // Two threads that land the same repo would make each other start again.
+      await this.exclusive(`land:${landing.repo}`, () => this.landSteps(key, landing));
+    } catch (error) {
+      await this.endLanding(
+        key,
+        landing,
+        `The landing of ${landing.repo} failed: ${message(error)}`,
+      );
+    } finally {
+      this.landing.delete(key);
+    }
+  }
+
+  private async landSteps(key: string, landing: Landing): Promise<void> {
+    const { store, repos, merge } = this.o;
+    const { repo } = landing;
+    // An archive or a stop removes the record, and then nothing may be pushed.
+    const live = () => store.state.landings[key] === landing && landing.phase === "running";
+    while (live() && !landing.outcome) {
+      const { slug, request } = this.thread(landing.thread);
+      let step = await repos.update(slug, repo, merge);
+      if (step.kind === "ok" && live()) step = await repos.check(slug, repo);
+      if (!live()) return;
+      if (step.kind === "ok") {
+        step = await repos.publish(slug, repo, merge, step.sha);
+        if (step.kind === "ok")
+          return this.endLanding(key, landing, landedText(landing, merge, step.sha));
+      }
+      if (step.kind === "stop")
+        return this.endLanding(
+          key,
+          landing,
+          `The landing of ${repo} stopped, and nothing was pushed. ${step.text}`,
+        );
+      if (step.kind === "moved") {
+        landing.moves += 1;
+        store.save();
+        if (landing.moves <= MOVES) continue;
+        return this.endLanding(
+          key,
+          landing,
+          `The landing of ${repo} stopped, because the branch moved ${landing.moves} times. Nothing was pushed. Try again later.\n\n${step.text}`,
+        );
+      }
+      if (landing.tries >= FIX_TRIES)
+        return this.endLanding(
+          key,
+          landing,
+          `The landing of ${repo} stopped after ${FIX_TRIES} repairs, and nothing was pushed. ${this.askUser()}\n\nWhat is still wrong:\n\n${step.text}\n\nThe repairs:\n\n${landing.fixes.join("\n\n---\n\n")}`,
+        );
+      const { kind, text } = step;
+      const prompt = prompts.fixPrompt({ kind, text, request, fixes: landing.fixes });
+      const title = kind === "conflict" ? `Conflict in ${repo}` : `Hook of ${repo}`;
+      const head = kind === "check" ? await repos.head(slug, repo) : null;
+      if (!live()) return;
+      await this.help(landing.thread, { kind: "fix", title, prompt, repo }, (helper) => {
+        Object.assign(landing, { phase: "fixing", helperId: helper.agentId, head });
+        landing.tries += 1;
+      });
+      return;
+    }
+  }
+
+  private async afterFix(
+    key: string,
+    landing: Landing,
+    report: string,
+    failure: string | null,
+  ): Promise<void> {
+    const { store, repos } = this.o;
+    const { repo } = landing;
+    const { slug } = this.thread(landing.thread);
+    // A repair that broke off can still be complete. The next check shows it.
+    const verdict = failure === null ? prompts.fixVerdict(report) : "DONE";
+    const text = report || (failure ?? "");
+    if (verdict === "ASK")
+      return this.endLanding(
+        key,
+        landing,
+        `The landing of ${repo} needs a decision, and nothing was pushed. ${this.askUser()}\n\n${text}`,
+      );
+    const weak = landing.head ? await repos.weakened(slug, repo, landing.head) : [];
+    if (verdict === "REVIEW" || weak.length > 0)
+      return this.endLanding(
+        key,
+        landing,
+        `A repair changed the work in ${repo}, and nothing was pushed. Start a \`review\` helper on the repair. If it is good, call \`land\` again.${weak.length > 0 ? `\n\nThe repair changed tests or checks. Make sure that it did not make them weaker:\n${weak.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${text}`,
+      );
+    landing.fixes.push(prompts.clip(text, 1500));
+    Object.assign(landing, { phase: "running", helperId: null, head: null });
+    store.save();
+    void this.advance(key);
+  }
+
+  private askUser(): string {
+    return "Ask the user what to do, with the options and your recommendation. Use `ask_user` if you have it. Then do what they say, and call `land` again.";
+  }
+
+  private async endLanding(key: string, landing: Landing, outcome: string): Promise<void> {
+    if (this.o.store.state.landings[key] !== landing) return;
+    landing.outcome = outcome;
+    this.o.store.save();
+    await this.sendLanding(key);
+  }
+
+  // The daemon drops a second message with the same id, so a retry is safe.
+  private sendLanding(key: string): Promise<void> {
+    return this.exclusive(`landed:${key}`, async () => {
+      const { store, paseo } = this.o;
+      const landing = store.state.landings[key];
+      if (!landing?.outcome) return;
+      await paseo.agents
+        .ref(landing.thread)
+        .send(landing.outcome, { activeTurnBehavior: "queue", messageId: `land-${landing.id}` });
+      if (store.state.landings[key] === landing) delete store.state.landings[key];
+      store.save();
+    }).catch((error) => console.error("[threads] landing result waits:", message(error)));
+  }
+
+  private async resumeLandings(): Promise<void> {
+    const { store } = this.o;
+    for (const [key, landing] of Object.entries(store.state.landings)) {
+      if (landing.outcome) {
+        await this.sendLanding(key);
+        continue;
+      }
+      if (landing.phase === "fixing" && !store.state.helpers[landing.helperId ?? ""]) {
+        landing.phase = "running";
+        store.save();
+      }
+      // A check can take many minutes, so the tick does not wait for it.
+      if (landing.phase === "running") void this.advance(key);
+    }
+  }
+
   // ---- Helpers --------------------------------------------------------------
 
   /** Queues a background agent. Its report comes to the thread as a message. */
@@ -545,6 +747,8 @@ export class Engine {
     if (this.thread(threadId).closing?.helperId === id)
       throw new Error("The close check runs. Wait for its result");
     const { store, paseo } = this.o;
+    for (const [key, landing] of Object.entries(store.state.landings))
+      if (landing.helperId === id) delete store.state.landings[key];
     delete store.state.helpers[id];
     delete store.state.paused[id];
     store.save();
@@ -638,7 +842,12 @@ export class Engine {
       const thread = store.state.threads[helper.thread];
       if (!store.state.helpers[helper.agentId] || !helper.report) return;
       const { text, failure } = helper.report;
-      if (thread?.closing?.helperId === helper.agentId)
+      const [key, landing] =
+        Object.entries(store.state.landings).find(
+          ([, { helperId }]) => helperId === helper.agentId,
+        ) ?? [];
+      if (key && landing) await this.afterFix(key, landing, text, failure);
+      else if (thread?.closing?.helperId === helper.agentId)
         await this.afterCloseCheck(thread, text || (failure ?? ""), failure !== null);
       else if (thread) await this.tell(thread.agentId, prompts.helperReport(helper, text, failure));
       if (helper.kind === "worker") {
@@ -712,6 +921,7 @@ export class Engine {
       }
     }
     for (const agentId of Object.keys(store.state.rounds)) await this.sendAnswer(agentId);
+    await this.resumeLandings();
     for (const helper of store.helpers()) {
       if (helper.state === "done") {
         await this.deliver(helper);
@@ -850,6 +1060,15 @@ function shortTitle(title: string): string {
   if (clean.length <= TITLE_LENGTH) return clean;
   const cut = clean.slice(0, TITLE_LENGTH + 1);
   return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : TITLE_LENGTH);
+}
+
+function landedText(landing: Landing, merge: prompts.MergePolicy, sha: string): string {
+  const { repo, fixes } = landing;
+  const next =
+    merge === "push"
+      ? "It is on the default branch. Watch CI and the deploy now."
+      : "The branch of the thread is pushed. Open a pull request, if there is none.";
+  return `${repo} landed at ${sha.slice(0, 10)}. ${next}${fixes.length > 0 ? `\n\nThe landing made these repairs:\n\n${fixes.join("\n\n---\n\n")}` : ""}`;
 }
 
 function commitMap(states: RepoState[]): Record<string, string[]> {

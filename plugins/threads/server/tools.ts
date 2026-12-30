@@ -102,13 +102,21 @@ export function threadTools(
       }),
       async execute({ repo }, { agent }) {
         const thread = engine.thread(agent.id);
-        const { path, created } = await repos.add(thread.slug, repo);
+        const { path, created, problem } = await repos.add(thread.slug, repo);
         return {
           text: created
-            ? `Made ${path} from the remote default branch, on the branch thread/${thread.slug}.`
+            ? `Made ${path} from the remote default branch, on the branch thread/${thread.slug}.${problem ? `\n${problem}` : ""}`
             : `The worktree is already at ${path}.`,
         };
       },
+    }),
+    defineAgentTool({
+      name: "land",
+      title: "Land a repo",
+      description:
+        "Push the commits of a repo. It rebases on the remote default branch, runs the full pre-commit hook, and pushes. A helper repairs a conflict or a failed hook, up to 3 times. Commit and review first. It returns at once: end your turn, and do not change the worktree until the result comes as a message. It is the only way to push.",
+      input: z.object({ repo: z.string().describe("The worktree to push, such as den") }),
+      execute: async ({ repo }, { agent }) => ({ text: await engine.land(agent.id, repo) }),
     }),
     defineAgentTool({
       name: "run_helper",
@@ -159,7 +167,7 @@ export function threadTools(
       name: "stop_helper",
       title: "Stop a helper",
       description:
-        "End a helper of this thread. Its commits and files stay. A stopped helper sends no report.",
+        "End a helper of this thread. Its commits and files stay. A stopped helper sends no report. A stop of a fix helper also stops its landing.",
       input: z.object({ id: z.string() }),
       async execute({ id }, { agent }) {
         await engine.stopHelper(agent.id, id);

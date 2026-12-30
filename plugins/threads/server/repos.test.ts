@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { run, type Runner } from "./exec.ts";
+import { run, type Runner, type RunResult } from "./exec.ts";
 import { Repos } from "./repos.ts";
 
 function git(cwd: string, ...args: string[]): string {
@@ -29,6 +29,12 @@ function commit(dir: string, file: string, text = file): string {
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", file);
   return git(dir, "rev-parse", "HEAD");
+}
+
+// A worktree of a thread cannot push to origin, so this pushes as a landing does.
+function push(dir: string, spec: string): void {
+  git(dir, "push", "-q", git(dir, "remote", "get-url", "origin"), spec);
+  git(dir, "fetch", "-q", "origin");
 }
 
 interface Gh {
@@ -57,16 +63,24 @@ function setup(repoNames = ["alpha"]) {
     identity(join(clones, name));
   }
   const gh: Gh = { runs: [{ conclusion: "success", status: "completed" }], later: [], pulls: [] };
+  const hook = {
+    calls: [] as string[],
+    run: async (_dir: string): Promise<RunResult> => ({ code: 0, output: "" }),
+  };
   const fake: Runner = async (command, args, options) => {
     if (command === "paseo-trust") return { code: 0, output: "" };
     if (command === "gh") {
       const answer = args[0] === "api" ? gh.pulls : args.includes("--branch") ? gh.later : gh.runs;
       return { code: 0, output: JSON.stringify(answer) };
     }
+    if (command === "lefthook") {
+      hook.calls.push(args.join(" "));
+      return args[0] === "run" ? await hook.run(options.cwd) : { code: 0, output: "" };
+    }
     return run(command, args, options);
   };
   const repos = new Repos({ clones, threads: join(root, "threads"), run: fake });
-  return { root, clones, gh, repos, remote: (name: string) => join(root, `${name}.git`) };
+  return { root, clones, gh, hook, repos, remote: (name: string) => join(root, `${name}.git`) };
 }
 
 test("a thread gets a worktree of each repo, and the clones do not change", async () => {
@@ -137,7 +151,7 @@ test("a pushed commit needs green CI, and only the commits of the thread count",
   commit(path, "mine.txt");
   git(path, "fetch", "-q");
   git(path, "rebase", "-q", "origin/main");
-  git(path, "push", "-q", "origin", "HEAD:main");
+  push(path, "HEAD:main");
   const head = git(path, "rev-parse", "HEAD");
 
   gh.runs = [{ workflowName: "CI", status: "in_progress", conclusion: "", url: "u" }];
@@ -153,7 +167,7 @@ test("a commit with no CI run blocks only a repo with workflows", async () => {
   const { path } = await repos.add("t", "alpha");
   mkdirSync(join(path, ".github", "workflows"), { recursive: true });
   commit(path, ".github/workflows/ci.yaml");
-  git(path, "push", "-q", "origin", "HEAD:main");
+  push(path, "HEAD:main");
   gh.runs = [];
   assert.match((await repos.inspect("t"))[0].problems[0], /CI has no run/);
   assert.deepEqual((await repos.inspect("t", ["alpha"]))[0].problems, []);
@@ -163,7 +177,7 @@ test("work on a branch is not done until its pull request is merged", async () =
   const { repos, gh } = setup();
   const { path } = await repos.add("t", "alpha");
   const head = commit(path, "a.txt");
-  git(path, "push", "-q", "origin", "HEAD:thread/t");
+  push(path, "HEAD:thread/t");
   assert.match((await repos.inspect("t"))[0].problems[0], /not on main yet/);
 
   gh.pulls = [pull(head, "squash", "release")];
@@ -173,7 +187,7 @@ test("work on a branch is not done until its pull request is merged", async () =
     { repo: "alpha", commits: ["squash"], problems: [] },
   ]);
   // The merge can also delete the branch on the remote.
-  git(path, "push", "-q", "origin", ":thread/t");
+  push(path, ":thread/t");
   assert.deepEqual(await repos.unsaved("t"), []);
 });
 
@@ -224,7 +238,7 @@ test("an ignored file that is not build output keeps the worktree", async () => 
   const { repos } = setup();
   const { path } = await repos.add("t", "alpha");
   commit(path, ".gitignore", ".env\nnode_modules\n");
-  git(path, "push", "-q", "origin", "HEAD:main");
+  push(path, "HEAD:main");
   mkdirSync(join(path, "node_modules"));
   writeFileSync(join(path, "node_modules", "x.js"), "x");
   assert.deepEqual(await repos.unsaved("t"), []);
@@ -238,7 +252,7 @@ test("a renamed branch still needs a merge, and a stray clone is a problem", asy
   const { path } = await repos.add("t", "alpha");
   commit(path, "a.txt");
   git(path, "branch", "-m", "feat/x");
-  git(path, "push", "-q", "origin", "HEAD:feat/x");
+  push(path, "HEAD:feat/x");
   assert.match((await repos.inspect("t"))[0].problems[0], /not on main yet/);
 
   await repos.makeFolder("u");
@@ -250,7 +264,7 @@ test("a merge commit is the commit that CI must pass on", async () => {
   const { repos, gh } = setup();
   const { path } = await repos.add("t", "alpha");
   const head = commit(path, "a.txt");
-  git(path, "push", "-q", "origin", "HEAD:main");
+  push(path, "HEAD:main");
   gh.pulls = [pull(head, "merge")];
   assert.deepEqual((await repos.inspect("t"))[0].commits, ["merge"]);
 });
@@ -260,11 +274,149 @@ test("a cancelled run counts as green after a later green run with the commit", 
   const { path } = await repos.add("t", "alpha");
   const start = git(path, "rev-parse", "HEAD");
   commit(path, "a.txt");
-  git(path, "push", "-q", "origin", "HEAD:main");
+  push(path, "HEAD:main");
   const head = git(path, "rev-parse", "HEAD");
   gh.runs = [{ workflowName: "CI", status: "completed", conclusion: "cancelled", url: "u" }];
   gh.later = [{ headSha: start }];
   assert.match((await repos.inspect("t"))[0].problems[0], /is cancelled/);
   gh.later = [{ headSha: head }];
   assert.deepEqual((await repos.inspect("t"))[0].problems, []);
+});
+
+// Another person pushes to the default branch.
+function elsewhere(root: string, url: string, file: string, text: string): string {
+  const dir = mkdtempSync(join(root, "other-"));
+  git(root, "clone", "-q", url, dir);
+  identity(dir, "other@example.com");
+  const sha = commit(dir, file, text);
+  git(dir, "push", "-q", "origin", "main");
+  return sha;
+}
+
+test("a worktree cannot push, and the clone still can", async () => {
+  const { repos, clones, remote } = setup();
+  const { path } = await repos.add("t", "alpha");
+  commit(path, "a.txt");
+  for (const args of [["origin", "HEAD:main"], ["origin", "thread/t"], ["--all"]])
+    assert.throws(() => git(path, "push", ...args), /use-the-land-tool/);
+  const clone = join(clones, "alpha");
+  assert.equal(git(clone, "remote", "get-url", "--push", "origin"), remote("alpha"));
+});
+
+test("the guard blocks the push of a worktree that an older version made", async () => {
+  const { repos } = setup();
+  const { path } = await repos.add("t", "alpha");
+  git(path, "config", "--worktree", "--unset", "remote.origin.pushurl");
+  await repos.guard("t");
+  assert.throws(() => git(path, "push", "origin", "HEAD:main"), /use-the-land-tool/);
+  const file = join(repos.folder("t"), ".claude", "settings.json");
+  assert.match(readFileSync(file, "utf8"), /Bash\(git push:\*\)[\s\S]*Bash\(gh repo sync:\*\)/);
+});
+
+test("a new worktree gets the hooks if the repo has them", async () => {
+  const { repos, hook, root, remote } = setup(["alpha", "beta"]);
+  elsewhere(root, remote("alpha"), "lefthook.jsonc", "{}");
+  await repos.add("t", "alpha");
+  await repos.add("t", "beta");
+  assert.deepEqual(hook.calls, ["install"]);
+});
+
+test("a landing rebases, runs the full hook and pushes the checked commit", async () => {
+  const { repos, hook, root, remote } = setup();
+  elsewhere(root, remote("alpha"), "lefthook.jsonc", "{}");
+  const { path } = await repos.add("t", "alpha");
+  assert.match((await repos.landProblem("t", "alpha"))!, /no commit/);
+  writeFileSync(join(path, "a.txt"), "x");
+  assert.match((await repos.landProblem("t", "alpha"))!, /Commit all changes/);
+  commit(path, "a.txt");
+  assert.equal(await repos.landProblem("t", "alpha"), null);
+
+  const theirs = elsewhere(root, remote("alpha"), "b.txt", "b");
+  assert.equal((await repos.update("t", "alpha", "push")).kind, "ok");
+  assert.equal(git(path, "rev-parse", "HEAD~1"), theirs);
+  const checked = await repos.check("t", "alpha");
+  assert.ok(checked.kind === "ok");
+  assert.equal(hook.calls.at(-1), "run pre-commit --all-files --no-auto-install");
+  assert.equal((await repos.publish("t", "alpha", "push", checked.sha)).kind, "ok");
+  assert.equal(git(remote("alpha"), "rev-parse", "main"), checked.sha);
+  assert.deepEqual((await repos.inspect("t"))[0].problems, []);
+});
+
+test("a check fails on the hook, on files that it changed, and on a new commit", async () => {
+  const { repos, hook, root, remote } = setup();
+  elsewhere(root, remote("alpha"), "lefthook.yml", "x");
+  const { path } = await repos.add("t", "alpha");
+  commit(path, "a.txt");
+  hook.run = async () => ({ code: 1, output: "\u001b[31mlint failed\u001b[0m" });
+  assert.deepEqual(await repos.check("t", "alpha"), { kind: "check", text: "lint failed" });
+  hook.run = async (dir) => {
+    writeFileSync(join(dir, "a.txt"), "formatted");
+    return { code: 0, output: "" };
+  };
+  const dirty = await repos.check("t", "alpha");
+  assert.ok(dirty.kind === "check" && /not committed[\s\S]*a\.txt/.test(dirty.text));
+  git(path, "checkout", "-q", ".");
+  hook.run = async (dir) => {
+    commit(dir, "late.txt");
+    return { code: 0, output: "" };
+  };
+  assert.equal((await repos.check("t", "alpha")).kind, "moved");
+});
+
+test("a conflict stays open for the repair, and a push that lost the race is moved", async () => {
+  const { repos, root, remote } = setup();
+  const { path } = await repos.add("t", "alpha");
+  commit(path, "README.md", "mine");
+  elsewhere(root, remote("alpha"), "README.md", "theirs");
+  const step = await repos.update("t", "alpha", "push");
+  assert.ok(step.kind === "conflict" && /README\.md/.test(step.text));
+  assert.match((await repos.landProblem("t", "alpha"))!, /rebase is open/);
+  assert.equal((await repos.update("t", "alpha", "push")).kind, "conflict");
+
+  writeFileSync(join(path, "README.md"), "both");
+  git(path, "add", "-A");
+  git(path, "-c", "core.editor=true", "rebase", "--continue");
+  assert.equal((await repos.update("t", "alpha", "push")).kind, "ok");
+  elsewhere(root, remote("alpha"), "c.txt", "c");
+  const lost = await repos.publish("t", "alpha", "push", git(path, "rev-parse", "HEAD"));
+  assert.equal(lost.kind, "moved");
+});
+
+test("a pull request branch takes a rebase, but not over the commits of others", async () => {
+  const { repos, root, remote } = setup();
+  const { path } = await repos.add("t", "alpha");
+  const land = async () => {
+    const step = await repos.update("t", "alpha", "pull_request");
+    return step.kind === "ok" ? repos.publish("t", "alpha", "pull_request", step.sha) : step;
+  };
+  commit(path, "a.txt");
+  assert.equal((await land()).kind, "ok");
+  const main = elsewhere(root, remote("alpha"), "b.txt", "b");
+  assert.equal((await land()).kind, "ok");
+  const tip = git(path, "rev-parse", "HEAD");
+  assert.equal(git(remote("alpha"), "rev-parse", "thread/t"), tip);
+  assert.equal(git(remote("alpha"), "rev-parse", "main"), main);
+
+  const other = join(root, "reviewer");
+  git(root, "clone", "-q", "-b", "thread/t", remote("alpha"), other);
+  identity(other, "other@example.com");
+  const theirs = commit(other, "review.txt");
+  git(other, "push", "-q", "origin", "thread/t");
+  const refused = await land();
+  assert.ok(refused.kind === "stop" && /does not have/.test(refused.text));
+  assert.equal(git(remote("alpha"), "rev-parse", "thread/t"), theirs);
+});
+
+test("a repair that touches tests, checks or lint rules is named", async () => {
+  const { repos } = setup();
+  const { path } = await repos.add("t", "alpha");
+  const start = git(path, "rev-parse", "HEAD");
+  commit(path, "main.go", "package main\n");
+  assert.deepEqual(await repos.weakened("t", "alpha", start), []);
+  commit(path, "main_test.go", "package main\n");
+  commit(path, "main.go", "package main //nolint\n");
+  assert.deepEqual(await repos.weakened("t", "alpha", start), [
+    "main_test.go",
+    "+package main //nolint",
+  ]);
 });

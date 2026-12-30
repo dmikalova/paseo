@@ -17,6 +17,7 @@ const WORKS: { work: Work; label: string; hint: string }[] = [
   { work: "build", label: "Build helper", hint: "One narrow change." },
   { work: "review", label: "Review helper", hint: "Looks for bugs and security problems." },
   { work: "check", label: "Check helper", hint: "Verifies, and does the close check." },
+  { work: "fix", label: "Fix helper", hint: "Repairs a failed hook or a conflict before a push." },
 ];
 const counts = ["1", "2", "3", "4", "6", "8"].map((n) => ({ label: n, value: n }));
 

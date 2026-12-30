@@ -71,6 +71,23 @@ export interface Helper {
   idleSeen: number;
 }
 
+/** A push in progress. Each step is saved, so a restart continues it. */
+export interface Landing {
+  id: string;
+  thread: string;
+  repo: string;
+  phase: "running" | "fixing";
+  helperId: string | null;
+  // The commit before a repair of the hook. A conflict has none.
+  head: string | null;
+  tries: number;
+  // How often another push came first.
+  moves: number;
+  fixes: string[];
+  // Saved before the delivery, so a restart sends the same message again.
+  outcome: string | null;
+}
+
 /** A round of questions that waits for the user. */
 export interface Round {
   id: string;
@@ -87,6 +104,7 @@ export interface State {
   usage: Record<string, Usage>;
   // The open round of each thread.
   rounds: Record<string, Round>;
+  landings: Record<string, Landing>;
 }
 
 /** The records of the open threads. They survive a restart of the daemon. */
@@ -97,7 +115,14 @@ export class Store {
 
   constructor(file: string) {
     this.file = file;
-    const empty: State = { threads: {}, helpers: {}, paused: {}, usage: {}, rounds: {} };
+    const empty: State = {
+      threads: {},
+      helpers: {},
+      paused: {},
+      usage: {},
+      rounds: {},
+      landings: {},
+    };
     try {
       this.state = { ...empty, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
     } catch (error) {
@@ -142,6 +167,8 @@ export class Store {
       delete this.state.helpers[helper.agentId];
       delete this.state.paused[helper.agentId];
     }
+    for (const [key, landing] of Object.entries(this.state.landings))
+      if (landing.thread === agentId) delete this.state.landings[key];
     for (const [id, usage] of Object.entries(this.state.usage))
       if (usage.thread === agentId) delete this.state.usage[id];
     this.save();

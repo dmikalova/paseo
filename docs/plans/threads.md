@@ -49,7 +49,7 @@ A backlog item is usually an idea.
   change them.
 - The first change to a repo adds a git worktree at `<thread folder>/<repo>`, on the branch
   `thread/<slug>`. A worktree shares the history of the clone, so it is not a second copy.
-- Two threads can change the same repo. Each thread rebases before it pushes.
+- Two threads can change the same repo. The `land` tool rebases before it pushes.
 
 ### Models
 
@@ -62,6 +62,7 @@ The defaults are settings of each instance.
 | Scoped build, chores            | Local model  | Sonnet |
 | Code review                     | Opus         | Opus   |
 | Final checks, close check       | Sonnet       | Sonnet |
+| Repair of a conflict or a hook  | Sonnet       | Sonnet |
 | Research that the user asks for | Gemini       | Sonnet |
 
 A native subagent stays on the model provider of its thread. A helper on the local model or on
