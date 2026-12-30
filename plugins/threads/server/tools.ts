@@ -18,6 +18,24 @@ export function threadTools(
     input: z.object({ questions: z.array(questionSchema).min(1).max(12) }),
     execute: async ({ questions }, { agent }) => ({ text: await engine.ask(agent.id, questions) }),
   });
+  const name = defineAgentTool({
+    name: "name_thread",
+    title: "Name this thread",
+    description:
+      "Set the title of this thread in the sidebar, so that the user sees at a glance what it is for. Call it at the start, and again only if the purpose of the thread changes.",
+    input: z.object({
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .describe(
+          'The subject in 2 to 5 words, at most 40 characters, such as "Cloudflare migration" or "Faster deck search". No full sentence, and no item number.',
+        ),
+    }),
+    execute: async ({ title }, { agent }) => ({
+      text: `The title is "${await engine.name(agent.id, title)}".`,
+    }),
+  });
   const close = defineAgentTool({
     name: "close_thread",
     title: "Close this thread",
@@ -50,7 +68,7 @@ export function threadTools(
       return { text: "Sent." };
     },
   });
-  const shared = [...(cards ? [ask] : []), tellParent, close];
+  const shared = [name, ...(cards ? [ask] : []), tellParent, close];
   if (role === "research") return shared;
 
   return [

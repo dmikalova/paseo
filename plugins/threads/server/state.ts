@@ -21,6 +21,8 @@ export interface Thread {
   workspaceId: string;
   slug: string;
   title: string;
+  // Somebody chose the title. Without it, the title is the start of the request.
+  named?: boolean;
   role: Role;
   request: string;
   item: string | null;

@@ -36,6 +36,7 @@ function setup(profiles = PROFILES) {
   const notes: string[] = [];
   const tracked: string[] = [];
   const removed: string[] = [];
+  const titles: string[] = [];
   const world = {
     states: [] as RepoState[],
     unsaved: [] as string[],
@@ -65,7 +66,10 @@ function setup(profiles = PROFILES) {
     projects: { add: async () => ({ projectId: "threads" }) },
     workspaces: {
       create: async () => ({ id: `w${(workspaces += 1)}`, agents: { create } }),
-      ref: () => ({ agents: { create } }),
+      ref: (id: string) => ({
+        agents: { create },
+        setTitle: async (title: string) => void titles.push(`${id} ${title}`),
+      }),
       archive: async (id: string) => {
         archivedWorkspaces.push(id);
         return { archivedAt: "now" };
@@ -88,6 +92,7 @@ function setup(profiles = PROFILES) {
             agent.sent.push(text);
             agent.messageIds.push(messageId);
           },
+          update: async ({ title }: { title: string }) => void titles.push(`agent ${title}`),
           archive: async () => void (agent.archived = true),
           timeline: {
             refetch: async () => ({
@@ -135,7 +140,7 @@ function setup(profiles = PROFILES) {
     options.store.helpers(thread).filter((helper) => helper.state === "running");
   return {
     ...{ engine, agents, world, finish, running, options, file },
-    ...{ archivedWorkspaces, notes, tracked, removed },
+    ...{ archivedWorkspaces, notes, tracked, removed, titles },
   };
 }
 
@@ -161,6 +166,38 @@ test("one item has one thread, and slugs are unique", async () => {
   await assert.rejects(engine.open({ request: "x", role: "item", item: "T-1" }), /already works/);
   const two = await engine.open({ request: "Fix it!", role: "item" });
   assert.deepEqual([one.slug, two.slug], ["fix-it", "fix-it-2"]);
+});
+
+test("a thread gets a short title in the sidebar, the workspace and the agent", async () => {
+  const { engine, titles, file } = setup();
+  const request = "I have a bot that is constantly pinging keyforge.cards - as such it is";
+  const { agentId, slug } = await engine.open({ request, role: "item" });
+  assert.equal(await engine.name(agentId, "  Cloudflare\n migration "), "Cloudflare migration");
+  assert.deepEqual(titles, ["w1 Cloudflare migration", "agent Cloudflare migration"]);
+  const [saved] = new Store(file).threads();
+  assert.deepEqual([saved.title, saved.slug], ["Cloudflare migration", slug]);
+
+  const long = await engine.name(agentId, "Move every site of keyforge.cards to Cloudflare");
+  assert.equal(long, "Move every site of keyforge.cards to");
+  assert.equal((await engine.name(agentId, "x".repeat(60))).length, 40);
+  await assert.rejects(engine.name(agentId, "  "), /empty/);
+  await assert.rejects(engine.name("other", "Name"), /not an open thread/);
+});
+
+test("the findings name a research thread that has no title", async () => {
+  const { engine, world, finish, titles } = setup();
+  world.findings = "# Torrent clients on den\n\nUse rqbit.";
+  const { agentId } = await engine.open({ request: "which client?", role: "research" });
+  await finish(agentId, "done");
+  assert.equal(engine.thread(agentId).title, "Torrent clients on den");
+  await engine.name(agentId, "Torrents");
+  await finish(agentId, "more");
+  assert.equal(engine.thread(agentId).title, "Torrents");
+
+  const given = await engine.open({ request: "x", role: "research", title: "Given name" });
+  await finish(given.agentId, "done");
+  assert.equal(engine.thread(given.agentId).title, "Given name");
+  assert.equal(titles.length, 4);
 });
 
 test("local helpers run one at a time across threads, paid helpers do not wait", async () => {

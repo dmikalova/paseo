@@ -108,7 +108,7 @@ Plugins → **Threads** changes the profile of each kind of thread and of each k
 
 ### Threads in the sidebar
 
-The sidebar shows the open threads under the **Threads** row. A child thread is indented under its parent. Tap a thread to open its agent. Each thread shows its state:
+The sidebar shows the open threads under the **Threads** row. A child thread is indented under its parent. Tap a thread to open its agent. The agent gives its thread a title of a few words when it starts. Each thread shows its state:
 
 | State | Meaning |
 | --- | --- |
@@ -138,6 +138,7 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `name_thread` | Sets the short title of the thread. |
 | `ask_user` | Shows a round of questions on a card. |
 | `open_thread`, `list_threads`, `tell_thread`, `tell_parent` | Work with other threads. |
 | `close_thread` | Runs the close check. |

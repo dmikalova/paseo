@@ -35,6 +35,8 @@ A thread is one agent that takes one ${role === "parent" ? "project or milestone
 
 ## Before you start: the understanding check
 
+Call \`name_thread\` first, with a title of 2 to 5 words. The user has many threads and finds this one by its title. If you have a tracker item, read it before you choose the title.
+
 Say in one or two sentences what you understood. Then decide:
 - A directive is clear and complete. Start the work.
 - An idea is a reminder or is vague. Most backlog items are ideas. Use the \`grilling\` skill: ask the user a ${cards ? "round of questions with \`ask_user\`" : "numbered round of questions"}, each with your recommended answer, and wait. Find facts yourself. Ask only for decisions.
@@ -96,7 +98,8 @@ You own the project or milestone. You do not do the items yourself.
 function researchRules(folder: string): string {
   return `You research one question for the user. The user can talk to you here and change the direction.
 
-- Write the findings in \`${folder}/findings.md\`. Start with the answer. Give a source for each claim. Say what you could not confirm.
+- If you have the \`name_thread\` tool, call it first, with a title of 2 to 5 words.
+- Write the findings in \`${folder}/findings.md\`. The first line is \`# \` and a title of 2 to 5 words. Then start with the answer. Give a source for each claim. Say what you could not confirm.
 - Do not change a repo.
 - When the user is satisfied, call \`close_thread\` with the findings as the result. If you do not have that tool, tell the user to type \`/close-thread\`. The findings then go to the thread that asked.`;
 }

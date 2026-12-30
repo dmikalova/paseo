@@ -96,6 +96,7 @@ export class Engine {
       workspaceId: workspace.id,
       slug,
       title,
+      named: Boolean(input.title?.trim()),
       role: input.role,
       request: input.request,
       item,
@@ -121,6 +122,30 @@ export class Engine {
       throw error;
     }
     return thread;
+  }
+
+  /** Gives a thread a short title in the sidebar, its workspace and its agent. */
+  async name(agentId: string, title: string): Promise<string> {
+    const { store, paseo } = this.o;
+    const thread = this.thread(agentId);
+    const short = shortTitle(title);
+    if (!short) throw new Error("The title is empty");
+    await paseo.workspaces.ref(thread.workspaceId).setTitle(short);
+    await paseo.agents.ref(agentId).update({ title: short });
+    thread.title = short;
+    thread.named = true;
+    store.save();
+    return short;
+  }
+
+  // A research provider can have no tools, so its findings file gives the title.
+  private async nameFromFindings(thread: Thread): Promise<void> {
+    if (thread.named || thread.role !== "research") return;
+    const heading = this.o.repos.findings(thread.slug)?.match(/^# (.+)/)?.[1];
+    if (!heading) return;
+    await this.name(thread.agentId, heading).catch((error) =>
+      console.error("[threads] title from the findings failed:", message(error)),
+    );
   }
 
   list(): ThreadView[] {
@@ -503,7 +528,10 @@ export class Engine {
         delete store.state.paused[agentId];
         store.save();
       }
-      if (thread) return this.finish(agentId);
+      if (thread) {
+        await this.nameFromFindings(thread);
+        return this.finish(agentId);
+      }
       // Claude Code starts a new turn when its background commands end.
       if (outcome.kind === "completed" && (await this.busy(agentId))) return;
       const failure =
@@ -663,6 +691,16 @@ function agentConfig(profile: Profile) {
     ...(profile.provider === "antigravity" ? {} : { modeId: "bypassPermissions" }),
     ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}),
   };
+}
+
+const TITLE_LENGTH = 40;
+
+// The sidebar cuts a longer title, so drop whole words here.
+function shortTitle(title: string): string {
+  const clean = title.replace(/\s+/g, " ").trim();
+  if (clean.length <= TITLE_LENGTH) return clean;
+  const cut = clean.slice(0, TITLE_LENGTH + 1);
+  return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : TITLE_LENGTH);
 }
 
 function commitMap(states: RepoState[]): Record<string, string[]> {
