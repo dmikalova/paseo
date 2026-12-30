@@ -398,6 +398,20 @@ test("answers that fail to arrive go again with the same id", async () => {
   assert.deepEqual(t.agent.messageIds, [`round-${t.round.id}`]);
 });
 
+test("a message or an answer of the user moves the thread up", async () => {
+  const t = await asked();
+  const last = () => t.engine.list()[0].lastUserAt;
+  assert.equal(last(), t.engine.thread(t.agentId).startedAt);
+  t.engine.userWrote(t.agentId, new Date("2030-01-01T00:00:00Z"));
+  assert.equal(last(), "2030-01-01T00:00:00.000Z");
+  assert.equal(t.engine.list()[0].round, null);
+  t.engine.userWrote("not a thread");
+
+  await t.engine.ask(t.agentId, QUESTIONS);
+  await t.engine.answer(t.agentId, t.engine.list()[0].round!.id, [null, null]);
+  assert.notEqual(last(), "2030-01-01T00:00:00.000Z");
+});
+
 test("a chat answer, a new round and a close remove the old round", async () => {
   const t = await asked();
   t.engine.dropRound(t.agentId);
@@ -454,9 +468,9 @@ test("a session cost is counted once, and a local model is free", () => {
 
 test("nest puts children under open parents", () => {
   const list = [
-    { agentId: "c", parentAgentId: "p" },
-    { agentId: "p", parentAgentId: null },
-    { agentId: "x", parentAgentId: "gone" },
+    { agentId: "c", parentAgentId: "p", lastUserAt: "2026-12-01T00:00:00Z" },
+    { agentId: "p", parentAgentId: null, lastUserAt: "2026-12-01T00:00:00Z" },
+    { agentId: "x", parentAgentId: "gone", lastUserAt: "2026-12-01T00:00:00Z" },
   ];
   assert.deepEqual(
     nest(list).map(({ thread, depth }) => `${thread.agentId}${depth}`),

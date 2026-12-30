@@ -28,6 +28,8 @@ export interface Thread {
   item: string | null;
   parentAgentId: string | null;
   startedAt: string;
+  // The last message or answer of the user. A new thread has none.
+  lastUserAt?: string;
   closing: Closing | null;
 }
 

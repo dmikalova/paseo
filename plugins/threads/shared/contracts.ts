@@ -73,6 +73,8 @@ const threadView = z.object({
   item: z.string().nullable(),
   parentAgentId: z.string().nullable(),
   startedAt: z.string(),
+  // The last message or answer of the user.
+  lastUserAt: z.string(),
   repos: z.array(z.string()),
   helpers: z.array(z.object({ title: z.string(), kind: z.string(), state: z.string() })),
   pausedUntil: z.string().nullable(),

@@ -159,6 +159,7 @@ export class Engine {
       item: thread.item,
       parentAgentId: thread.parentAgentId,
       startedAt: thread.startedAt,
+      lastUserAt: thread.lastUserAt ?? thread.startedAt,
       repos: repos.of(thread.slug),
       helpers: store
         .helpers(thread.agentId)
@@ -209,8 +210,18 @@ export class Engine {
     if (round?.id !== roundId || round.answer !== null)
       throw new Error("These questions already have an answer");
     round.answer = answerText(round.questions, answers);
+    this.thread(agentId).lastUserAt = new Date().toISOString();
     store.save();
     await this.sendAnswer(agentId);
+  }
+
+  /** Records that the user wrote in the chat. That also answers an open card. */
+  userWrote(agentId: string, now = new Date()): void {
+    const thread = this.o.store.state.threads[agentId];
+    if (!thread) return;
+    thread.lastUserAt = now.toISOString();
+    this.o.store.save();
+    this.dropRound(agentId);
   }
 
   /** Removes the card, because the user answers in the chat or closes the thread. */

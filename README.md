@@ -115,8 +115,11 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | `working` | The agent, a background command or a helper runs. |
 | `waiting` | The turn of the thread ended, and a child thread works. |
 | `needs you` | The thread has a question or a permission request, or its turn ended and no child works. |
+| `failed` | The last turn stopped with an error. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
+
+The marks and the colors are the same as for a workspace in Paseo: amber needs you, red failed, and blue works. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 

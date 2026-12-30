@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { answerOf, answerText, marked, matchChoice, options } from "../shared/answers.ts";
 import { questionSchema, threadSettings } from "../shared/contracts.ts";
+import { nest } from "../shared/nest.ts";
 import { resolveIdle, threadStatus } from "../shared/status.ts";
 
 const question = (input: object) =>
@@ -53,6 +54,29 @@ test("the status of a thread comes from its agent, helpers and questions", () =>
   assert.equal(threadStatus({ ...thread, pausedUntil: "soon" }, agent), "paused");
   const round = { id: "r", questions: [question({})] };
   assert.equal(threadStatus({ ...thread, round }, running), "needs you");
+});
+
+test("a failed turn shows as failed, unless the thread waits for a limit", () => {
+  const thread = { closing: false, pausedUntil: null, round: null, helpers: [] };
+  const agent = { status: "error", backgroundWork: { count: 0 }, pendingPermissions: [] };
+  assert.equal(threadStatus(thread, agent), "failed");
+  assert.equal(threadStatus({ ...thread, pausedUntil: "soon" }, agent), "paused");
+});
+
+test("the thread that the user wrote to last comes first, with its family", () => {
+  const thread = (agentId: string, parentAgentId: string | null, day: number) => ({
+    agentId,
+    parentAgentId,
+    lastUserAt: `2026-12-0${day}T00:00:00.000Z`,
+  });
+  const order = nest([
+    thread("old", null, 1),
+    thread("parent", null, 2),
+    thread("mid", null, 4),
+    thread("child1", "parent", 3),
+    thread("child2", "parent", 5),
+  ]).map(({ thread, depth }) => `${thread.agentId}${depth}`);
+  assert.deepEqual(order, ["parent0", "child21", "child11", "mid0", "old0"]);
 });
 
 test("an idle parent waits for a child that works, and else for the user", () => {

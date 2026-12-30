@@ -6,8 +6,9 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
-import { THREADS_KEY, useThreads } from "./data";
+import { THREADS_KEY, useStatuses, useThreads } from "./data";
 import { QuestionCard } from "./questions";
+import { StatusMark, statusCard, statusTextColor } from "./status";
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
   { role: "item", label: "Work", hint: "One piece of work, across all the repos that it needs." },
@@ -50,6 +51,7 @@ function makeStyles(theme: Theme, compact: boolean) {
       gap: 4,
       backgroundColor: c.surface1,
     },
+    title: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
     // A touch target needs 44 points.
     button: {
       minHeight: 44,
@@ -135,12 +137,11 @@ function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void
   );
 }
 
-function status(thread: ThreadView): string {
+function details(thread: ThreadView): string {
   const parts: string[] = [thread.role === "parent" ? "project" : thread.role];
   if (thread.item) parts.push(thread.item);
   if (thread.repos.length > 0) parts.push(thread.repos.join(", "));
   if (thread.helpers.length > 0) parts.push(`helpers: ${thread.helpers.length}`);
-  if (thread.closing) parts.push("closing");
   if (thread.pausedUntil) {
     const until = new Date(thread.pausedUntil).toLocaleString([], {
       weekday: "short",
@@ -156,10 +157,11 @@ function status(thread: ThreadView): string {
 export function Threads({ theme, layout, host, navigation }: PluginScreenProps) {
   const styles = makeStyles(theme, layout.compact);
   const { threads, error } = useThreads();
+  const statuses = useStatuses(threads);
   const open = (agentId: string) => navigation?.openAgent({ serverId: host.id, agentId });
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      {threads.map(({ agentId, title, round }) =>
+      {nest(threads).map(({ thread: { agentId, title, round } }) =>
         round ? (
           <View key={round.id} style={styles.form}>
             <Text style={styles.heading}>Questions: {title}</Text>
@@ -171,18 +173,33 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
       <Text style={styles.heading}>Open threads</Text>
       {error ? <Text style={styles.text}>The list did not load: {error.message}</Text> : null}
       {!error && threads.length === 0 ? <Text style={styles.muted}>No thread is open.</Text> : null}
-      {nest(threads).map(({ thread, depth }) => (
-        <Pressable
-          key={thread.agentId}
-          role="button"
-          accessibilityLabel={`Open ${thread.title}`}
-          onPress={() => open(thread.agentId)}
-          style={[styles.card, { marginLeft: Math.min(depth, 3) * 16 }]}
-        >
-          <Text style={styles.text}>{thread.title}</Text>
-          <Text style={styles.muted}>{status(thread)}</Text>
-        </Pressable>
-      ))}
+      {nest(threads).map(({ thread, depth }) => {
+        const status = statuses.get(thread.agentId);
+        return (
+          <Pressable
+            key={thread.agentId}
+            role="button"
+            accessibilityLabel={`Open ${thread.title}${status ? `, ${status}` : ""}`}
+            onPress={() => open(thread.agentId)}
+            style={[
+              styles.card,
+              statusCard(status, theme),
+              { marginLeft: Math.min(depth, 3) * 16 },
+            ]}
+          >
+            <View style={styles.title}>
+              <StatusMark status={status} theme={theme} />
+              <Text style={[styles.text, { flex: 1 }]}>{thread.title}</Text>
+              {status ? (
+                <Text style={[styles.muted, { color: statusTextColor(status, theme) }]}>
+                  {status}
+                </Text>
+              ) : null}
+            </View>
+            <Text style={styles.muted}>{details(thread)}</Text>
+          </Pressable>
+        );
+      })}
     </ScrollView>
   );
 }

@@ -1,25 +1,13 @@
-import { useAgents, useSettings, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { useSettings, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
-import { sidebarState, threadSettings, type ThreadView } from "../shared/contracts";
+import { sidebarState, threadSettings } from "../shared/contracts";
 import { nest } from "../shared/nest";
-import { resolveIdle, threadStatus, type ThreadStatus } from "../shared/status";
-import { useThreads } from "./data";
+import { useStatuses, useThreads } from "./data";
+import { StatusMark, statusTextColor } from "./status";
 
 // A longer list pushes the workspaces off the screen, so it starts closed.
 const SHORT_LIST = 8;
-
-function useStatuses(threads: ThreadView[]): Map<string, ThreadStatus> {
-  const byId = new Map(threads.map((thread) => [thread.agentId, thread]));
-  const groups = useAgents({
-    where: ({ id }) => byId.has(id),
-    groupBy: (agent) => threadStatus(byId.get(agent.id)!, agent),
-  });
-  const statuses = groups.flatMap(({ key, items }) =>
-    items.map(({ id }) => [id, key as ThreadStatus | "idle"] as const),
-  );
-  return resolveIdle(threads, new Map(statuses));
-}
 
 export function ThreadsItem({
   currentScreen,
@@ -36,15 +24,10 @@ export function ThreadsItem({
   const nested = settings.status === "ready" && settings.values.sidebarThreads;
   const choice = saved.status === "ready" ? saved.values.open : null;
   const open = nested && threads.length > 0 && (choice ?? threads.length <= SHORT_LIST);
-  const waiting = [...statuses.values()].filter((status) => status === "needs you").length;
+  const waiting = [...statuses.values()].filter(
+    (status) => status === "needs you" || status === "failed",
+  ).length;
   const small = { color: theme.colors.foregroundMuted, fontSize: 12 };
-  const color: Record<ThreadStatus, string> = {
-    "needs you": theme.colors.statusWarning,
-    working: theme.colors.statusSuccess,
-    waiting: theme.colors.foregroundMuted,
-    closing: theme.colors.foregroundMuted,
-    paused: theme.colors.foregroundMuted,
-  };
   const count = threads.length > 0 && (
     <Text accessibilityLabel={`${threads.length} open`} style={small}>
       {threads.length}
@@ -75,7 +58,7 @@ export function ThreadsItem({
           count ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               {nested && !open && waiting > 0 ? (
-                <Text style={{ ...small, color: color["needs you"] }}>
+                <Text style={{ ...small, color: theme.colors.statusWarning }}>
                   {waiting === 1 ? "1 needs you" : `${waiting} need you`}
                 </Text>
               ) : null}
@@ -107,13 +90,16 @@ export function ThreadsItem({
                   opacity: pressed ? 0.6 : 1,
                 })}
               >
+                <StatusMark status={status} theme={theme} />
                 <Text
                   numberOfLines={1}
                   style={{ flex: 1, color: theme.colors.foreground, fontSize: 14 }}
                 >
                   {thread.title}
                 </Text>
-                {status ? <Text style={{ ...small, color: color[status] }}>{status}</Text> : null}
+                {status ? (
+                  <Text style={{ ...small, color: statusTextColor(status, theme) }}>{status}</Text>
+                ) : null}
               </Pressable>
             );
           })

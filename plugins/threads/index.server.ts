@@ -94,7 +94,7 @@ export default function contribute(server: PluginServerContext) {
   // Helper reports and messages of other agents do not answer a question.
   server.addHook("agent.message.before", async ({ request }, { origin }) => {
     if (request.source === "agent" || origin.agentId || origin.transport === "plugin") return;
-    engine.dropRound(request.agent.id);
+    engine.userWrote(request.agent.id);
   });
 
   // Hooks time out after 30 seconds, so the work runs after they return.

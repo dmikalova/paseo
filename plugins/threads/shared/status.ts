@@ -1,6 +1,6 @@
 import type { ThreadView } from "./contracts.ts";
 
-export type ThreadStatus = "working" | "waiting" | "needs you" | "closing" | "paused";
+export type ThreadStatus = "working" | "waiting" | "needs you" | "failed" | "closing" | "paused";
 
 interface AgentState {
   readonly status: string;
@@ -16,6 +16,7 @@ export function threadStatus(
   if (thread.round || agent.pendingPermissions.length > 0) return "needs you";
   if (thread.closing) return "closing";
   if (thread.pausedUntil) return "paused";
+  if (agent.status === "error") return "failed";
   const active =
     agent.status === "running" ||
     agent.status === "initializing" ||
