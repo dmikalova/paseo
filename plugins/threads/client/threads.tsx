@@ -3,7 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
 import { THREADS_KEY, useStatuses, useThreads, useUnread } from "./data";
@@ -111,13 +111,25 @@ function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void
         value={request}
         onChangeText={setRequest}
         multiline
-        onKeyPress={(event) => {
-          // Enter submits, Shift+Enter inserts a newline. `shiftKey` exists on web only.
-          const key = event.nativeEvent as unknown as { key: string; shiftKey?: boolean };
-          if (key.key !== "Enter" || key.shiftKey) return;
-          event.preventDefault();
-          if (!disabled) mutation.mutate();
-        }}
+        onKeyPress={
+          // Web only: a native soft keyboard has no Shift+Enter, so Return stays a newline there.
+          Platform.OS === "web"
+            ? (event) => {
+                // Enter submits, Shift+Enter inserts a newline.
+                const key = event.nativeEvent as unknown as {
+                  key: string;
+                  shiftKey?: boolean;
+                  isComposing?: boolean;
+                  keyCode?: number;
+                };
+                if (key.key !== "Enter" || key.shiftKey || key.isComposing || key.keyCode === 229) {
+                  return;
+                }
+                event.preventDefault();
+                if (!disabled) mutation.mutate();
+              }
+            : undefined
+        }
         style={styles.input}
       />
       <View style={styles.row}>
