@@ -203,7 +203,7 @@ If a usage limit stops a turn, the plugin continues it after the limit resets. I
 | --- | --- |
 | `PASEO_THREADS_MERGE` | `push`: `land` pushes to the default branch. Any other value: `land` pushes the branch of the thread, the thread opens a pull request, and a person merges it. |
 | `PASEO_THREADS_CLONES` | The folder of the shared clones. The default is `/workspace`. |
-| `TASKS_TOKEN` | The agent token of the tracker. The `tasks` command reads it. |
+| `TASKS_TOKEN` | A personal token of `login.mklv.tech` with the scope `tasks:agents`. The `tasks` command reads it. |
 
 ### Develop
 
