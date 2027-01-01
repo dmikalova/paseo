@@ -7,7 +7,6 @@ import { Pressable, Text, View } from "react-native";
 import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
 import { THREADS_KEY, useStatuses, useThreads, useUnread } from "./data";
-import { QuestionCard } from "./questions";
 import { StatusMark, statusCard, statusLabel, statusTextColor } from "./status";
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
@@ -112,6 +111,13 @@ function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void
         value={request}
         onChangeText={setRequest}
         multiline
+        onKeyPress={(event) => {
+          // Enter submits, Shift+Enter inserts a newline. `shiftKey` exists on web only.
+          const key = event.nativeEvent as unknown as { key: string; shiftKey?: boolean };
+          if (key.key !== "Enter" || key.shiftKey) return;
+          event.preventDefault();
+          if (!disabled) mutation.mutate();
+        }}
         style={styles.input}
       />
       <View style={styles.row}>
@@ -162,14 +168,6 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
   const open = (agentId: string) => navigation?.openAgent({ serverId: host.id, agentId });
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      {nest(threads).map(({ thread: { agentId, title, round } }) =>
-        round ? (
-          <View key={round.id} style={styles.form}>
-            <Text style={styles.heading}>Questions: {title}</Text>
-            <QuestionCard theme={theme} agentId={agentId} round={round} />
-          </View>
-        ) : null,
-      )}
       <StartForm styles={styles} onStarted={open} />
       <Text style={styles.heading}>Open threads</Text>
       {error ? <Text style={styles.text}>The list did not load: {error.message}</Text> : null}
