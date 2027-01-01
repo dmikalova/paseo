@@ -135,6 +135,8 @@ A thread asks a round of questions with the `ask_user` tool. The questions show 
 
 The tool does not wait for you. The agent ends its turn, and your answers come to it as your next message. The plugin keeps the open round in `threads.json`, so a card stays after a restart. A round accepts one set of answers. A new round replaces an open round, and the close of a thread removes it.
 
+Claude Code has its own question tool, `AskUserQuestion`. It keeps the turn open, and a restart loses the question. The plugin turns it off in the folder of each thread.
+
 To turn the cards off, use the **Question cards** switch. A thread then asks in the chat. A card that is already open stays until you answer it. An agent of a provider without plugin tools always asks in the chat.
 
 ### Thread tools
@@ -193,7 +195,7 @@ If you archive the workspace in the app instead, Paseo warns you about unsaved w
 
 ### Limits and restarts
 
-If a usage limit stops a turn, the plugin continues it after the limit resets. If the container restarts, Paseo continues the turns that ran (`agents.resumeOnStartup`). The plugin keeps its records in `~/.paseo/plugin-data/threads/threads.json`.
+If a usage limit stops a turn, the plugin continues it after the limit resets. If the container restarts, Paseo continues the turns that ran (`agents.resumeOnStartup`). It tells each agent to ask an open question or permission request again. The plugin keeps its records in `~/.paseo/plugin-data/threads/threads.json`.
 
 ### Thread variables
 

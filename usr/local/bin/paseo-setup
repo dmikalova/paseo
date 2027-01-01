@@ -188,7 +188,7 @@ config.agents.skills = { ...config.agents.skills, selection: { mode: "custom", s
 // An agent that runs when the container stops continues after the start.
 config.agents.resumeOnStartup = true;
 config.agents.resumePrompt =
-  "Paseo restarted during your turn. Check the state of your repos, helpers, CI and deploys first, because they can have changed. Then continue where you stopped.";
+  "Paseo restarted during your turn. Check the state of your repos, helpers, CI and deploys first, because they can have changed. If you waited for an answer or a permission of the user, the restart removed the request: ask again, and do not decide for the user. Then continue where you stopped.";
 
 // The plugins from the image. The daemon compiles them at each start, so an
 // image update brings the new code. Other plugins are kept.

@@ -93,12 +93,14 @@ export class Repos {
 
   /**
    * Turns off the subagent tools of Claude Code, because Paseo and the thread
-   * cannot see such an agent. Also turns off each push that is not a landing.
+   * cannot see such an agent. Turns off its question tool, because a restart
+   * loses an open question. Also turns off each push that is not a landing.
    */
   async guard(slug: string): Promise<void> {
     const dir = join(this.folder(slug), SETTINGS);
     await mkdir(dir, { recursive: true });
-    const deny = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents", ...DENY_PUSH];
+    const subagents = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents"];
+    const deny = [...subagents, "AskUserQuestion", ...DENY_PUSH];
     await writeFile(join(dir, "settings.json"), JSON.stringify({ permissions: { deny } }));
     // A worktree from an older version of the plugin can still push.
     for (const repo of this.of(slug))

@@ -214,12 +214,13 @@ test("a folder with notes stays when the user archives the thread", async () => 
   assert.equal(existsSync(join(repos.folder("t"), "findings.md")), true);
 });
 
-test("the guard turns off subagents, and its file does not keep an empty folder", async () => {
+test("the guard turns off subagents and the question tool, and its file does not keep an empty folder", async () => {
   const { repos } = setup();
   const folder = await repos.makeFolder("t");
   await repos.guard("t");
   const settings = JSON.parse(readFileSync(join(folder, ".claude", "settings.json"), "utf8"));
   assert.ok(settings.permissions.deny.includes("Agent"));
+  assert.ok(settings.permissions.deny.includes("AskUserQuestion"));
   await repos.remove("t", { scratch: false });
   assert.equal(existsSync(folder), false);
 });
