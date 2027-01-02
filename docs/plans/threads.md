@@ -120,9 +120,11 @@ The alert triage (T-29), the docket order (T-30) and the GPU gate (T-31) are ide
 ## Open points
 
 - Does Paseo work well with a workspace that holds many worktrees?
-- Can helper tabs stay hidden, so that a thread has one tab?
 
 ## Closed points
 
+- A helper is a child agent of its thread. Paseo lists it in the subagents of the thread and does not
+  open a tab for it. The `background` flag of Paseo also hides it from that list, so the plugin does
+  not set it.
 - A plugin tool does not wait for the answers of a question card. A wait of hours does not survive a
   restart of the daemon. The tool returns at once, and the answers come as a message of the user.

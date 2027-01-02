@@ -154,7 +154,7 @@ If you add a skill to the image, add its name to a group in `plugins/threads/sha
 | Tool | What it does |
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
-| `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. A `research` helper reads pages with `curl`, because `agy` has a web search but no tool that reads a URL. |
+| `run_helper` | Starts a helper: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. The helper shows in the **Subagents** list of the thread, and it does not open a tab. A `research` helper reads pages with `curl`, because `agy` has a web search but no tool that reads a URL. |
 | `wait_for`, `cancel_wait` | Wait for an event outside the thread. See below. |
 | `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook, and follows CI. The result comes back as a message. |
 | `screenshots` | Takes pictures of pages on a phone and on a desktop, before and after a change. The thread shows them side by side in the chat. |

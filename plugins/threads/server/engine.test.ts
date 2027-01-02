@@ -270,7 +270,9 @@ test("a helper report goes to its thread once", async () => {
   await engine.help(thread.agentId, { kind: "review", title: "r", prompt: "p", repo: "alpha" });
   const helper = running(thread.agentId)[0];
   assert.match(agents.get(helper.agentId)!.options.prompt, /Work in \/threads\/a\/alpha/);
-  assert.equal(agents.get(helper.agentId)!.options.background, true);
+  // Paseo leaves a background agent out of the subagents of its parent.
+  assert.equal(agents.get(helper.agentId)!.options.parent, thread.agentId);
+  assert.notEqual(agents.get(helper.agentId)!.options.background, true);
   await finish(helper.agentId, "one bug");
   await engine.turnEnded(helper.agentId, { kind: "completed" });
   const sent = agents.get(thread.agentId)!.sent;

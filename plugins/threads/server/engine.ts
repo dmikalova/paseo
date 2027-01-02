@@ -704,7 +704,7 @@ export class Engine {
 
   // ---- Helpers --------------------------------------------------------------
 
-  /** Queues a background agent. Its report comes to the thread as a message. */
+  /** Queues a subagent of the thread. Its report comes to the thread as a message. */
   async help(
     threadId: string,
     input: { kind: HelperKind; title: string; prompt: string; repo?: string; profile?: string },
@@ -852,8 +852,8 @@ export class Engine {
         config: agentConfig(profile),
         title: helper.title,
         prompt: [`Work in ${helper.cwd}.`, helper.prompt, ...messages].join("\n\n"),
+        // The parent lists it as a subagent. The background flag would hide it there.
         parent: helper.thread,
-        background: true,
         labels: { "thread-helper": helper.kind },
       });
       helper.begun = true;
