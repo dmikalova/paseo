@@ -1,6 +1,9 @@
 # Rules for work on den
 
-- At the start of each task, use the `using-agent-skills` skill to find the skills that apply. Then follow those skills.
+- Before each task, look at the list of skills. Use each skill that applies, and follow its steps.
+- State the assumptions that change the result. If the request and the code disagree, say so and ask.
+- Change only what the task needs. Use the simplest solution that works.
+- Prove the result with a test, a build or a run. "It looks right" is not proof.
 - Before you build or change a UI pattern for the browser, also use the `modern-web` skill.
 - Before you start a task, look for open PRs, branches and worktrees for the same task. If you find stale work, continue it. Do not start again.
 - Find the check command of the repo before you change code. Look in the magefile, the lefthook config, the package.json scripts and the CI workflows. Run the check before each commit.
