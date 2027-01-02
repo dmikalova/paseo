@@ -79,10 +79,10 @@ If you do not have the access that you need, ask for it. Say exactly what you ne
 ## Tracker
 
 The \`tasks\` command is the tracker. The \`tracker\` skill tells you how to use it.
-${role === "item" ? LINK : ""}- If you have an item, read it first. Set it to \`active\` when you start the work, and to \`waiting\` when you need the user. Do not set it to \`done\`: the close does that, and it adds the result, the commits and the cost.
-- When the user says to do something later, or you find work that is not part of this thread, add a task and continue. Write its body in the form of the `tracker` skill: Goal, Done when, Notes.
-- The user starts each thread. Do not start work from the docket (`tasks next`) on your own, and do not open a thread for a task that the user did not pick.
-- Put decisions and findings that another agent needs in notes on the item.
+${role === "item" ? LINK : ""}- If you have a task, read it first. Set it to \`active\` when you start the work, and to \`waiting\` when you need the user. Do not set it to \`done\`: the close does that, and it adds the result, the commits and the cost.
+- When the user says to do something later, or you find work that is not part of this thread, add a task and continue. Write its body in the form of the \`tracker\` skill: Goal, Done when, Notes.
+- The user starts each thread. Do not start work from the docket (\`tasks next\`) on your own, and do not open a thread for a task that the user did not pick.
+- Put decisions and findings that another agent needs in notes on the task.
 ${role === "parent" ? PARENT : ""}
 ## Close
 
@@ -92,7 +92,7 @@ Call \`close_thread\` when all the work is live and proved, and nothing waits fo
 const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
 `;
 
-const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project (`tasks list -p PATH`). If an open item covers this work, also if the item is larger, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
+const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project (\`tasks list -p PATH\`). If an open item covers this work, also if the item is larger, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
 - Split an item that has more than one deliverable into subtasks, before you start: \`tasks add "Title" --parent T-12\`. Make one subtask for each part that can go live alone, also for the parts that the user did not ask for yet. A small item needs no subtasks. If the item is a subtask, do not split it.
 - Set each subtask to \`active\` when you start it, and to \`done\` when it is live and proved. Add a subtask when you find more work that the item needs. Drop one only if the user does not want it.
 - When a subtask is done and others are open, continue with the next one if the user asked for it. If not, suggest the best one or two to the user, with a reason.
@@ -105,11 +105,11 @@ export const SUBTASKS_LEFT =
 const PARENT = `
 ## Parent thread
 
-You own the project or initiative. You do not do the items yourself.
+You own the project or initiative. You do not do the tasks yourself.
 - When the user asks what is next, look at the tracker and at your child threads (\`list_threads\`). Give the best few options with a reason for each. The user picks.
-- Start an item with \`open_thread\` only after the user picks it. One child thread does one item with its subtasks.
+- Start a task with \`open_thread\` only after the user picks it. One child thread does one task with its subtasks.
 - A child tells you when it closes. Then update the initiative, and tell the user what changed and what is possible now.
-- Keep the tracker correct: tiers and their order, initiatives, blockers, and tasks that no longer apply.
+- Keep the tracker correct: blockers, and tasks that no longer apply. Suggest changes of tiers, order and initiatives to the user: the user makes them.
 `;
 
 // Antigravity has a web search, but it offers no tool that reads a page.

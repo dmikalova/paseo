@@ -40,7 +40,7 @@ User stories:
 3. The thread says how large the work is. Large work gets a plan that the user approves. Work is
    large if it spans repos in a risky way, touches the ask-first list, or costs a lot.
 
-A backlog item is usually an idea.
+A backlog task is usually an idea.
 
 ### Workspace
 
@@ -112,7 +112,7 @@ the state of its repos and its deploys.
 5. Build the nested sidebar and the question cards. Each one can be turned off.
 6. Remove the workflow plugin, and import the Notion Roadmap once.
 
-All the steps are complete, except the Cloudflare migration. It is item T-36 in the tracker.
+All the steps are complete, except the Cloudflare migration. It is task T-36 in the tracker.
 The diatom repo stays open until its migration is complete.
 
 The alert triage (T-29), the docket order (T-30) and the GPU gate (T-31) are ideas in the tracker.

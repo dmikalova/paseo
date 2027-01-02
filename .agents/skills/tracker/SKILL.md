@@ -57,7 +57,7 @@ tasks block T-12 --by T-9
 
 ## Rules
 
-- Write a body in the form of ADR 0006: `## Goal`, `## Done when` (a list of conditions that a person can check), `## Notes`. A short task can have only the Goal. Use the words of the user. Write for a reader with no context. Include links, file names and the reason.
+- Write a body in this form: `## Goal`, `## Done when` (a list of conditions that a person can check), `## Notes`. A short task can have only the Goal. Use the words of the user. Write for a reader with no context. Include links, file names and the reason.
 - Search before you add: `tasks list` with the project and `--query`. Add a note to a task that exists.
 - Use `--source user` for a thing that the user asked for, and `--source agent` for a thing that you found.
 - Use `idea` unless the task says what done means. Most new tasks are ideas.
