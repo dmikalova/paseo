@@ -388,6 +388,24 @@ test("the prompt follows the merge policy", () => {
   assert.doesNotMatch(threadPrompt({ ...base, merge: "pull_request" }), /No person reviews/);
 });
 
+test("a thread builds and commits all the pieces before the review", () => {
+  const base = { role: "item", folder: "/f", clones: "/c", cards: true } as const;
+  for (const merge of ["push", "pull_request"] as const) {
+    const prompt = threadPrompt({ ...base, merge });
+    const steps = [
+      "commit the piece",
+      "When all the pieces are built",
+      "Do not review again if all the findings are `minor`",
+      "call `land`",
+    ].map((step) => prompt.indexOf(step));
+    assert.ok(!steps.includes(-1));
+    assert.deepEqual(
+      steps,
+      steps.toSorted((a, b) => a - b),
+    );
+  }
+});
+
 test("the prompt names the question tool only when the agent has it", () => {
   const base = { folder: "/f", clones: "/c", merge: "push" } as const;
   for (const role of ["item", "parent", "research"] as const) {

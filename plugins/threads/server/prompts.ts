@@ -7,16 +7,19 @@ export type MergePolicy = "push" | "pull_request";
 const LAND =
   "It rebases on the remote default branch, runs the full pre-commit hook, and gives a conflict or a failure to a `fix` helper. It is the only way to push: `git push` and the pushes of `gh` are blocked, and you must not work around that. End your turn after the call, and do not change the worktree until the result comes as a message.";
 
+const REVIEW = `  1. Build each feature or piece of the request. When a piece is complete, run the check command of the repo and commit the piece. The check and the pre-commit hook must pass. Then build the next piece. Do not start a review for each piece.
+  2. When all the pieces are built and committed in all repos, start one \`review\` helper on all the commits that are not pushed. It looks for bugs and security problems. Name each repo and its commits in the prompt. If the work is in more than one repo, leave out \`repo\`: the helper then starts in your folder and sees how the repos work together. Use more than one review only if the diff is too large for one, and start them together.
+  3. Fix the real problems. Give each worker all its findings in one message. When all the fixes are committed, start one new review on them, and repeat this as often as it is necessary. Do not review again if all the findings are \`minor\`: the reviewer marks each one.
+  - If a piece needs the release of another repo first, such as a shared library, review and land that repo first.`;
+
 const MERGE: Record<MergePolicy, string> = {
-  push: `- Land the work on the default branch yourself. No person reviews it. Before each push:
-  1. Run the check command of the repo. It must pass.
-  2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
-  3. Call \`land\`. ${LAND} It pushes to the default branch, and its one message also has the result of CI. If the deploy continues after CI, give it a \`live_check\`.`,
-  pull_request: `- A person reviews each change. Do not push to the default branch, and do not merge. For each repo:
-  1. Run the check command of the repo. It must pass.
-  2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
-  3. Call \`land\`. ${LAND} It pushes your thread branch. Then open a pull request with \`gh pr create\`, if there is none.
-  4. Tell the user which pull requests need a review. Answer the comments, and wait for the merge.`,
+  push: `- Land the work on the default branch yourself. No person reviews it. Do these steps in this order:
+${REVIEW}
+  4. For each repo, call \`land\`. ${LAND} It pushes to the default branch, and its one message also has the result of CI. If the deploy continues after CI, give it a \`live_check\`.`,
+  pull_request: `- A person reviews each change. Do not push to the default branch, and do not merge. Do these steps in this order:
+${REVIEW}
+  4. For each repo, call \`land\`. ${LAND} It pushes your thread branch. Then open a pull request with \`gh pr create\`, if there is none.
+  5. Tell the user which pull requests need a review. Answer the comments, and wait for the merge.`,
 };
 
 /** The standing instructions of a thread. */
@@ -100,6 +103,7 @@ const PARENT_CARDS = `- While a child is open, the user sees you as \`waiting\` 
 
 const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project (\`tasks list -p PATH\`). If an open item covers this work, also if the item is larger, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
 - Split an item that has more than one deliverable into subtasks, before you start: \`tasks add "Title" --parent T-12\`. Make one subtask for each part that can go live alone, also for the parts that the user did not ask for yet. A small item needs no subtasks. If the item is a subtask, do not split it.
+- If the user asked for more than one subtask, build them all before the review. They land together.
 - Set each subtask to \`active\` when you start it, and to \`done\` when it is live and proved. Add a subtask when you find more work that the item needs. Drop one only if the user does not want it.
 - When a subtask is done and others are open, continue with the next one if the user asked for it. If not, suggest the best one or two to the user, with a reason.
 - If \`tasks\` has no token on this instance, work without the tracker.
@@ -151,9 +155,9 @@ export function firstPrompt(
 }
 
 const HELPER: Record<HelperKind, string> = {
-  worker: `You own the part of the work that is described below, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Change only this repo. Run its check command until it passes, and commit. Do not push: the agent that asked does the review, the push and the deploy. Do not wait for a review or for another agent. When the part is committed, or when you need a decision, end your turn with a report. Say what you changed, the commit, what you ran, and what is open. More messages can come after your report. Do not weaken a test or a check to make it pass.`,
+  worker: `You own the part of the work that is described below, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Change only this repo. If the part has more than one feature or piece, build them one at a time, and make a commit for each. Before each commit, run the check command of the repo until it passes. The pre-commit hook must pass too. Do not push: the agent that asked does the review, the push and the deploy. Do not wait for a review or for another agent. When the part is committed, or when you need a decision, end your turn with a report. Say what you changed, the commit, what you ran, and what is open. More messages can come after your report. Do not weaken a test or a check to make it pass.`,
   build: `Make the change that is described below, and only that change. Run the checks that it names. Do not commit and do not push. If you cannot finish, say what stops you. Do not weaken a test or a check to make it pass.`,
-  review: `You are an adversarial reviewer. Assume that the change has a bug, and find it. Look at correctness, security, data loss, concurrency, error paths, and effects on callers and on other repos. Read the code around the diff. Do not change files. Report only problems that you can support with a concrete case that goes wrong. Give file, line, case and fix for each one, the worst first. Do not report style. If you find nothing, say which cases you tried.`,
+  review: `You are an adversarial reviewer. Assume that the change has a bug, and find it. Look at correctness, security, data loss, concurrency, error paths, and effects on callers and on other repos. Read the code around the diff. Do not change files. Report only problems that you can support with a concrete case that goes wrong. Give file, line, case and fix for each one, the worst first. Mark each one as \`major\` or \`minor\`. A problem is minor if its fix is small and clear, and it cannot lose data, open a security hole or break a feature. Do not report style. If you find nothing, say which cases you tried.`,
   fix: `You repair one thing that stops a push, in one repo. Read the AGENTS.md or CLAUDE.md of the repo first. Make the smallest change that repairs the cause. Commit it with a conventional-commit message. Do not push: a program runs the hook again and pushes after your report. Leave no uncommitted file and no open rebase.
 
 Do not weaken a test or a check to make it pass. Do not change what a test expects, do not skip a test, do not change the config of a linter, and do not add a comment that turns a rule off. Do not use \`--no-verify\`. If the only way is one of these, or if you must guess what the user wants, change nothing and report ASK.

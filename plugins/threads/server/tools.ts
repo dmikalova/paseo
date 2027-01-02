@@ -115,7 +115,7 @@ export function threadTools(
       name: "land",
       title: "Land a repo",
       description:
-        "Push the commits of a repo. It rebases on the remote default branch, runs the full pre-commit hook, and pushes. A helper repairs a conflict or a failed hook, up to 3 times. Commit and review first. On an instance that pushes to the default branch, it then follows CI with its deploy jobs, and the live check if you give one. It returns at once: end your turn, and do not change the worktree until the result comes as a message. It is the only way to push.",
+        "Push the commits of a repo. It rebases on the remote default branch, runs the full pre-commit hook, and pushes. A helper repairs a conflict or a failed hook, up to 3 times. Build and commit all the pieces of the request, and review them together, before the first call. On an instance that pushes to the default branch, it then follows CI with its deploy jobs, and the live check if you give one. It returns at once: end your turn, and do not change the worktree until the result comes as a message. It is the only way to push.",
       input: z.object({
         repo: z.string().describe("The worktree to push, such as den"),
         live_check: z
@@ -223,7 +223,7 @@ export function threadTools(
       name: "run_helper",
       title: "Run a helper",
       description:
-        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. worker: one part of the work in one repo, on a strong model. It commits, and it stays for more messages after its report. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question from the web. Do not limit the tools that it can use.",
+        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. worker: one part of the work in one repo, on a strong model. It commits, and it stays for more messages after its report. build: one narrow change on a small model. review: an adversarial bug and security review of all the finished pieces together. Leave out repo if it covers more than one. check: run and verify something. research: answer a question from the web. Do not limit the tools that it can use.",
       input: z.object({
         kind: z.enum(helperKinds),
         title: z.string().min(1).describe("A few words"),

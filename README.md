@@ -184,6 +184,17 @@ One local helper runs at a time on the instance, because the model server answer
 
 The `paseo-no-polling` hook refuses `gh run watch`, a loop with a `sleep` of 1 minute or more, and any `sleep` of 5 minutes or more. It tells the agent to use `wait_for`. The plugin adds the hook in the folder of each thread, for Claude Code only. A helper that starts in a worktree does not get the hook.
 
+### Review the work
+
+A thread builds the full request before it starts a review:
+
+1. It builds one feature or piece at a time. It commits each piece after the check command and the pre-commit hook pass.
+2. When all the pieces are built, one `review` helper looks at all the commits that are not pushed, in all the repos of the thread.
+3. The thread fixes the real problems and reviews the fixes again, as often as it is necessary. The reviewer marks each finding as `major` or `minor`. If all the findings are minor, the fixes do not get a new review.
+4. It lands each repo.
+
+If a piece needs the release of another repo first, the thread reviews and lands that repo first.
+
 ### Land a repo
 
 `land` is the only way for a thread to push. The plugin does these steps:
