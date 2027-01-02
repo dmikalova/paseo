@@ -6,7 +6,7 @@ The tracker is the `tasks` repo.
 
 ## Objective
 
-The user starts a thread on a project or an item. The user prompts it until the work is merged and
+The user starts a thread on a project or a task. The user prompts it until the work is merged and
 deployed. Then the thread closes. One thread can change many repos.
 
 User stories:
@@ -14,20 +14,20 @@ User stories:
 - I start "move keyforge.cards to Cloudflare". The thread finds the repos that it must change.
 - I ask a parent thread "what is next for staging". It checks its child threads and the tracker, and
   it gives me the next options. I pick one, and it opens a child thread.
-- I say "put that in the backlog". The thread adds an item to the tracker and continues.
+- I say "put that in the backlog". The thread adds a task to the tracker and continues.
 - I say "start a thread with Gemini to look into torrent clients". I talk to that thread. Its result
   goes back to the thread that started it.
 - den restarts, or a usage limit stops a turn. The thread continues without me.
 
 ## Terms
 
-| Term          | Meaning                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| Thread        | One long-lived agent in one workspace, for one item, milestone or project |
-| Parent thread | A thread that owns a project or a milestone and opens child threads       |
-| Child thread  | A thread that a parent opened. The user can talk to it                    |
-| Helper        | A background agent of a thread. The user does not talk to it              |
-| Item          | One unit of work in the tracker                                           |
+| Term          | Meaning                                                                    |
+| ------------- | -------------------------------------------------------------------------- |
+| Thread        | One long-lived agent in one workspace, for one task, initiative or project |
+| Parent thread | A thread that owns a project or an initiative and opens child threads      |
+| Child thread  | A thread that a parent opened. The user can talk to it                     |
+| Helper        | A background agent of a thread. The user does not talk to it               |
+| Task          | One unit of work in the tracker                                            |
 
 ## Behavior
 
@@ -115,7 +115,7 @@ the state of its repos and its deploys.
 All the steps are complete, except the Cloudflare migration. It is item T-36 in the tracker.
 The diatom repo stays open until its migration is complete.
 
-The alert triage (T-29), the milestone queue (T-30) and the GPU gate (T-31) are ideas in the tracker.
+The alert triage (T-29), the docket order (T-30) and the GPU gate (T-31) are ideas in the tracker.
 
 ## Open points
 

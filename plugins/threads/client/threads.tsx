@@ -11,7 +11,7 @@ import { StatusMark, statusCard, statusLabel, statusTextColor } from "./status";
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
   { role: "item", label: "Work", hint: "One piece of work, across all the repos that it needs." },
-  { role: "parent", label: "Project", hint: "Owns a project or a milestone, and opens threads." },
+  { role: "parent", label: "Project", hint: "Owns a project or an initiative, and opens threads." },
   { role: "research", label: "Research", hint: "One question, on the research model." },
 ];
 

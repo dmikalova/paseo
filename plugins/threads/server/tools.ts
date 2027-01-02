@@ -178,7 +178,7 @@ export function threadTools(
       name: "open_thread",
       title: "Open a thread",
       description:
-        "Open a thread that the user can talk to. Only do it when the user asked for it or picked the item. Its result comes back to you when it closes. item: one piece of work. parent: a project or a milestone. research: one question, on the research model.",
+        "Open a thread that the user can talk to. Only do it when the user asked for it or picked the item. Its result comes back to you when it closes. item: one piece of work. parent: a project or an initiative. research: one question, on the research model.",
       input: z.object({
         title: z.string().min(1).describe("A few words"),
         request: z

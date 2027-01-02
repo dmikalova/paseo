@@ -101,11 +101,11 @@ There are three kinds of threads:
 
 | Kind | Use | Default profile |
 | --- | --- | --- |
-| Work | One piece of work or one tracker item. | `sonnet-medium` |
-| Project | Owns a project or a milestone. It proposes what is next, and it opens a work thread for the item that you pick. | `opus-medium` |
+| Work | One piece of work or one tracker task. | `sonnet-medium` |
+| Project | Owns a project or an initiative. It proposes what is next, and it opens a work thread for the task that you pick. | `opus-medium` |
 | Research | One question. The result goes to the thread that asked. | `gemini-flash` |
 
-A work thread looks in the tracker for its item when it starts, and links it. The thread splits a large item into subtasks and sets the status of each one. The close sets the item to done. An open subtask keeps the thread open: the thread does it or suggests it. If the user wants to stop, the item goes back to ready. Two threads cannot link the same item. A work thread cannot close before it looked for an item.
+A work thread looks in the tracker for its task when it starts, and links it. The thread splits a large task into subtasks and sets the status of each one. The close sets the task to done. An open subtask keeps the thread open: the thread does it or suggests it. If the user wants to stop, the task goes back to ready. Two threads cannot link the same task. A work thread cannot close before it looked for an task.
 
 Plugins → **Threads** changes the profile of each kind of thread and of each kind of helper. If an instance does not have the profile, it uses the fallback profile.
 
