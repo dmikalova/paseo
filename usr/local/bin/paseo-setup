@@ -181,6 +181,10 @@ config.daemon.agentProfiles = JSON.parse(fs.readFileSync("/etc/paseo/agent-profi
 config.daemon.appendSystemPrompt = fs.readFileSync("/etc/paseo/system-prompt.md", "utf8").trim();
 config.daemon.mcp = { ...config.daemon.mcp, enabled: true, injectIntoAgents: true };
 config.daemon.browserTools = { ...config.daemon.browserTools, enabled: false };
+// The user never speaks to the agents. The threads plugin hides the buttons.
+config.features ??= {};
+config.features.dictation = { ...config.features.dictation, enabled: false };
+config.features.voiceMode = { ...config.features.voiceMode, enabled: false };
 // The paseo repo installs all skills. Paseo's own installer stays off, so
 // only one tool writes to ~/.claude/skills and ~/.agents/skills.
 config.agents.skills = { ...config.agents.skills, selection: { mode: "custom", skills: [] } };

@@ -68,6 +68,7 @@ The image owns the values of the **Agents** tab in the Paseo settings. `paseo-se
 | System prompt (`daemon.appendSystemPrompt`) | The rules that every agent gets. | [`etc/paseo/system-prompt.md`](etc/paseo/system-prompt.md) |
 | Paseo tools (`daemon.mcp`) | On. `ENABLE_TOOL_SEARCH=true` makes Claude Code load a tool schema only when it needs the tool. | `paseo-setup` |
 | Browser tools (`daemon.browserTools`) | Off. These tools control the browser pane in the Paseo app, not a headless browser. Use Playwright in the container instead. | `paseo-setup` |
+| Dictation and voice mode (`features.dictation`, `features.voiceMode`) | Off. Paseo shows their buttons even if they are off, so the `threads` plugin hides the buttons. The native phone app continues to show them. | `paseo-setup`, `plugins/threads/client/voice.ts` |
 | Orchestration skills (`agents.skills.selection`) | None. This repo installs all skills, so only one tool writes to `~/.claude/skills` and `~/.agents/skills`. | `paseo-setup` |
 
 ### Agent skills
@@ -139,6 +140,12 @@ The tool does not wait for you. The agent ends its turn, and your answers come t
 Claude Code has its own question tool, `AskUserQuestion`. It keeps the turn open, and a restart loses the question. The plugin turns it off in the folder of each thread.
 
 To turn the cards off, use the **Question cards** switch. A thread then asks in the chat. A card that is already open stays until you answer it. An agent of a provider without plugin tools always asks in the chat.
+
+### Skills button
+
+The **Skills** button over the message box of each agent lists its skills and commands. The skills of this image are grouped by the phase of the work. The search looks in the names and the descriptions. A tap puts the command at the start of your message, and it does not send the message. The list is only in the app, so it adds nothing to the context of the agent.
+
+If you add a skill to the image, add its name to a group in `plugins/threads/shared/skills.ts`. A test fails if a skill has no group.
 
 ### Thread tools
 
