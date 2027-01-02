@@ -47,5 +47,8 @@ test("a pick goes before the text, and replaces only a known command", () => {
   assert.equal(startWith("", "grilling", known), "/grilling ");
   assert.equal(startWith("my plan", "grilling", known), "/grilling my plan");
   assert.equal(startWith("/grilling my plan", "interview-me", known), "/interview-me my plan");
-  assert.equal(startWith("/etc/hosts is wrong", "grilling", known), "/grilling /etc/hosts is wrong");
+  assert.equal(
+    startWith("/etc/hosts is wrong", "grilling", known),
+    "/grilling /etc/hosts is wrong",
+  );
 });
