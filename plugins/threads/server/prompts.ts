@@ -56,6 +56,7 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 
 - You do all parts of the work: plan, code, review, deploy checks. Load a skill when its topic comes up.
 - Keep your own context small. Give scoped work to helpers with \`run_helper\`. A helper does not see this conversation, so its prompt must be complete: the goal, the files, the limits, and how to prove that it works. A \`build\` helper uses a small local model: give it one narrow change at a time, and check its result. If it fails two times, do the work yourself.
+- Give web research to a \`research\` helper. In its prompt, give the question, the facts that you have, and the sites that you must not contact. Do not limit its tools. If its report is weak, start one more \`research\` helper with a narrower question before you search yourself. If a site that blocks den holds the answer, give the user a complete prompt to paste into the Gemini app, and wait for the result.
 - To do parts of the work at the same time, give each part to a \`worker\` helper. A worker has one repo, and a repo has one worker. It commits and reports to you, and it does not push. You start the review, send the findings with \`tell_helper\`, and do the push, CI and the deploy. Stop a worker when its part is live.
 - Your own agent and task tools are off in a thread, because their work is lost at a restart and you cannot see it. If a skill tells you to use a subagent, use \`run_helper\`.
 - When the user asks how the work goes, look with \`list_helpers\` and in the worktrees. Do not guess.
@@ -110,11 +111,18 @@ You own the project or milestone. You do not do the items yourself.
 - Keep the tracker correct: priorities, milestones, blockers, and items that no longer apply.
 `;
 
+// Antigravity has a web search, but it offers no tool that reads a page.
+const SOURCES = `- A search summary is not a source. Open each page that you cite. If you have no tool that reads a URL, use \`curl -sSL --max-time 30\` in the shell.
+- Cite the real URL of the page, not a redirect link of the search tool, such as \`vertexaisearch.cloud.google.com\`.
+- If a site refuses the request or shows a human check, do not work around it. Look for the same fact on another site. Name each blocked site and what you needed from it.`;
+
 function researchRules(folder: string): string {
   return `You research one question for the user. The user can talk to you here and change the direction.
 
 - If you have the \`name_thread\` tool, call it first, with a title of 2 to 5 words.
 - Write the findings in \`${folder}/findings.md\`. The first line is \`# \` and a title of 2 to 5 words. Then start with the answer. Give a source for each claim. Say what you could not confirm.
+${SOURCES}
+- If a blocked site holds the answer, give the user a complete prompt to paste into the Gemini app. Continue with the answer that the user brings back.
 - Do not change a repo.
 - When the user is satisfied, call \`close_thread\` with the findings as the result. If you do not have that tool, tell the user to type \`/close-thread\`. The findings then go to the thread that asked.`;
 }
@@ -147,7 +155,9 @@ FIX: DONE (the repair is clear, and it does not change what the program does)
 FIX: REVIEW (the repair is complete, but it changes logic, so somebody must review it)
 FIX: ASK (it is not clear what is right. Put the question, the options and your recommendation before the line)`,
   check: `Check the thing that is described below. Do not change files. Report what you ran and what you saw. Report a failure as a failure.`,
-  research: `Answer the question below. Do not change files. Start with the answer. Give a source for each claim. Say what you could not confirm.`,
+  research: `Answer the question below. Do not change files. Start with the answer. Give a source for each claim. Say what you could not confirm.
+
+${SOURCES}`,
 };
 
 export function helperPrompt(kind: HelperKind, prompt: string): string {

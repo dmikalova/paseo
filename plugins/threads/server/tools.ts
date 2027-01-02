@@ -122,7 +122,7 @@ export function threadTools(
       name: "run_helper",
       title: "Run a helper",
       description:
-        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. worker: one part of the work in one repo, on a strong model. It commits, and it stays for more messages after its report. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question.",
+        "Give scoped work to a background agent with its own context. Its report comes to you later as a message, so do not poll. worker: one part of the work in one repo, on a strong model. It commits, and it stays for more messages after its report. build: one narrow change on a small model. review: an adversarial bug and security review. check: run and verify something. research: answer a question from the web. Do not limit the tools that it can use.",
       input: z.object({
         kind: z.enum(helperKinds),
         title: z.string().min(1).describe("A few words"),

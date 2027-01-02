@@ -144,7 +144,7 @@ To turn the cards off, use the **Question cards** switch. A thread then asks in 
 | Tool | What it does |
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
-| `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. |
+| `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. A `research` helper reads pages with `curl`, because `agy` has a web search but no tool that reads a URL. |
 | `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook. The result comes back as a message. |
 | `list_helpers`, `tell_helper`, `stop_helper` | Show the helpers of the thread, send a worker its next message, and end a helper. |
 | `name_thread` | Sets the short title of the thread. |
