@@ -117,13 +117,13 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | State | Meaning |
 | --- | --- |
 | `working` | The agent or a helper runs. |
-| `waiting` | The turn of the thread ended, and it waits for an event, a background command or a child thread. The mark is gray. The ring does not turn. A long build and a wait for a scheduled job both show this state. |
+| `waiting` | The turn of the thread ended, and it waits for an event, a background command or a child thread. The mark is a gray clock. A long build and a wait for a scheduled job both show this state. |
 | `needs you` | The thread has a question or a permission request, or its turn ended and nothing runs for it. |
 | `failed` | The last turn stopped with an error. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
-The marks are the same as for a workspace in Paseo. Amber needs you, red failed, purple works, and gray waits. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
+The marks are the same as for a workspace in Paseo, except the clock. Amber needs you, red failed, purple works, and gray waits. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 
@@ -254,7 +254,7 @@ den must run the container with these settings. den has them in `paseo.container
 
 ## Release
 
-CI/CD comes from [project-standards](https://github.com/dmikalova/project-standards). The kind is `image`. Each release on main pushes `ghcr.io/dmikalova/paseo:<version>` and `:latest`. den pins the version tag.
+CI/CD comes from [project-standards](https://github.com/dmikalova/project-standards). The kind is `image`. Each release on main pushes `ghcr.io/dmikalova/paseo:<version>` and `:latest`. den pins the version tag. After a bump there, den restarts each instance by itself when no agent of it works: merge a bump at any time. See `docs/paseo.md` in the den repo.
 
 ## Build locally
 

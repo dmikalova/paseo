@@ -1,6 +1,7 @@
 # Rules for work on den
 
 - Before each task, look at the list of skills. Use each skill that applies, and follow its steps.
+- The user does not know the task numbers. When you name a task to the user, link it and say in a few words what it is: [T-89](https://tasks.mklv.tech/tasks/T-89) (autosave for notes). If it stays open, say what is left and who does it. `tasks show` has the title.
 - State the assumptions that change the result. If the request and the code disagree, say so and ask.
 - Change only what the task needs. Use the simplest solution that works.
 - Prove the result with a test, a build or a run. "It looks right" is not proof.

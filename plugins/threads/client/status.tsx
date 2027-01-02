@@ -28,10 +28,6 @@ const RING = 12;
 const DOT = 6;
 const TURN_MS = 900;
 
-const WAITING_RING = {
-  svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="1.669 1.669" transform="rotate(-101.25 5 5)"/></svg>',
-};
-
 function dotColor(status: ThreadStatus, theme: Theme): string {
   const dots = DOTS[theme.appearance ?? "dark"];
   if (status === "needs you") return dots.warning;
@@ -85,7 +81,7 @@ export function StatusMark({
 
 function Mark({ status, unread, theme }: MarkProps) {
   const color = dotColor(status, theme);
-  if (status === "waiting") return <Icon icon={WAITING_RING} size={10} color={color} />;
+  if (status === "waiting") return <Icon name="Clock" size={12} color={color} />;
   if (status === "working" || status === "closing") return <RunningRing color={color} />;
   if (status === "needs you" && unread) {
     const stroke = { width: 1.5, borderRadius: 1, backgroundColor: theme.colors.surface0 };
