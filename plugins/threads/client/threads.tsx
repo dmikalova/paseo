@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { startThread, type Role, type ThreadView } from "../shared/contracts";
 import { nest } from "../shared/nest";
+import { childrenText } from "../shared/status";
 import { THREADS_KEY, useStatuses, useThreads, useUnread } from "./data";
 import { StatusMark, statusCard, statusLabel, statusTextColor } from "./status";
 
@@ -155,12 +156,13 @@ function StartForm(props: { styles: Styles; onStarted: (agentId: string) => void
   );
 }
 
-function details(thread: ThreadView): string {
+function details(thread: ThreadView, children: string): string {
   const parts: string[] = [thread.role === "parent" ? "project" : thread.role];
   if (thread.item) parts.push(thread.item);
   if (thread.repos.length > 0) parts.push(thread.repos.join(", "));
   if (thread.helpers.length > 0) parts.push(`helpers: ${thread.helpers.length}`);
   for (const { reason } of thread.waits) parts.push(`waits for ${reason}`);
+  if (children) parts.push(`waits for ${children}`);
   if (thread.pausedUntil) {
     const until = new Date(thread.pausedUntil).toLocaleString([], {
       weekday: "short",
@@ -208,7 +210,12 @@ export function Threads({ theme, layout, host, navigation }: PluginScreenProps) 
                 </Text>
               ) : null}
             </View>
-            <Text style={styles.muted}>{details(thread)}</Text>
+            <Text style={styles.muted}>
+              {details(
+                thread,
+                status === "waiting" ? childrenText(thread.agentId, threads, statuses) : "",
+              )}
+            </Text>
           </Pressable>
         );
       })}

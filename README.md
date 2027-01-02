@@ -117,13 +117,15 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | State | Meaning |
 | --- | --- |
 | `working` | The agent or a helper runs. |
-| `waiting` | The turn of the thread ended, and it waits for an event, a background command or a child thread. The mark is a gray clock. A long build and a wait for a scheduled job both show this state. |
-| `needs you` | The thread has a question or a permission request, or its turn ended and nothing runs for it. |
+| `waiting` | The turn of the thread ended, and it waits for an event, a background command or its open child threads. The mark is a gray clock. A long build and a wait for a scheduled job both show this state. The **Threads** screen names what it waits for, and the state of each child. |
+| `needs you` | The thread has a question or a permission request, or its turn ended, nothing runs for it, and it has no open child. |
 | `failed` | The last turn stopped with an error. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
 The marks are the same as for a workspace in Paseo, except the clock. Amber needs you, red failed, purple works, and gray waits. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
+
+The plugin also gives Cmd+L (Ctrl+L on other systems) back to the browser. It unassigns the shortcut of Paseo in the storage of each browser, and Paseo reads that at the next load of the page. To use another key for the message box, set it in Settings → Shortcuts.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 
@@ -154,7 +156,8 @@ If you add a skill to the image, add its name to a group in `plugins/threads/sha
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. A `research` helper reads pages with `curl`, because `agy` has a web search but no tool that reads a URL. |
 | `wait_for`, `cancel_wait` | Wait for an event outside the thread. See below. |
-| `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook. The result comes back as a message. |
+| `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook, and follows CI. The result comes back as a message. |
+| `screenshots` | Takes pictures of pages on a phone and on a desktop, before and after a change. The thread shows them side by side in the chat. |
 | `list_helpers`, `tell_helper`, `stop_helper` | Show the helpers of the thread, send a worker its next message, and end a helper. |
 | `name_thread` | Sets the short title of the thread. |
 | `link_item` | Links a work thread to the tracker item that it works on. |
@@ -188,6 +191,10 @@ The `paseo-no-polling` hook refuses `gh run watch`, a loop with a `sleep` of 1 m
 1. It rebases on the remote default branch.
 2. It runs the full pre-commit hook on the result (`lefthook run pre-commit --all-files`). A repo without a lefthook config has no hook to run.
 3. It pushes the commit that passed. If another push came first, it starts again.
+4. If it pushed to the default branch, it follows the CI of the commit, which includes the deploy jobs. A failed run goes to the thread with the end of its log.
+5. If the thread gave a live check, it runs the check after CI ends well, until the check passes or the deadline comes.
+
+The thread gets one message at the end. Steps 4 and 5 are a wait, so they show on the **Threads** screen and continue after a restart. If CI passed only after it ran again on the same commit, the message says so, and the thread must find the cause of the flaky test.
 
 If the rebase has a conflict or the hook fails, a `fix` helper repairs it, and the landing starts again. The default profile of the helper is `sonnet-medium`. After 3 repairs, or if the repair is not clear, the thread asks you. If a repair changes logic, tests or the config of a check, the thread must review it before the next landing.
 
@@ -199,6 +206,10 @@ Two parts block all other pushes:
 `gh pr create` and `gh pr merge` still work. The block stops the habit of an agent, not an attack: an agent can change the config of its worktree.
 
 `add_repo` installs the git hooks of the repo, so a commit runs them too.
+
+### Screenshots
+
+`screenshots` opens the pages in the headless Chromium of the image, without a login. It matches the pages by their path, so the first pictures can come from the live site and the second from a local server. The pictures are in `screenshots/` in the thread folder, and the close removes them.
 
 ### Close a thread
 

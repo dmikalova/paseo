@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { answerOf, answerText, marked, matchChoice, options } from "../shared/answers.ts";
 import { questionSchema, threadSettings } from "../shared/contracts.ts";
 import { nest } from "../shared/nest.ts";
-import { resolveIdle, threadStatus } from "../shared/status.ts";
+import { freeAddressBar } from "../client/page.ts";
+import { childrenText, resolveIdle, threadStatus } from "../shared/status.ts";
 
 const question = (input: object) =>
   questionSchema.parse({ title: "Store", recommended: "SQLite", ...input });
@@ -85,12 +86,12 @@ test("the thread that the user wrote to last comes first, with its family", () =
   assert.deepEqual(order, ["parent0", "child21", "child11", "mid0", "old0"]);
 });
 
-test("an idle parent waits for a child that works, and else for the user", () => {
+test("an idle parent waits for its open children, and else for the user", () => {
   const threads = [
     { agentId: "p", parentAgentId: null },
     { agentId: "c", parentAgentId: "p" },
   ];
-  const parent = (own: "idle" | "needs you", child: "working" | "waiting" | "closing" | "idle") =>
+  const parent = (own: "idle" | "needs you", child: "working" | "failed" | "idle") =>
     resolveIdle(
       threads,
       new Map([
@@ -99,10 +100,40 @@ test("an idle parent waits for a child that works, and else for the user", () =>
       ]),
     ).get("p");
   assert.equal(parent("idle", "working"), "waiting");
-  assert.equal(parent("idle", "waiting"), "waiting");
-  assert.equal(parent("idle", "closing"), "waiting");
-  assert.equal(parent("idle", "idle"), "needs you");
+  assert.equal(parent("idle", "failed"), "waiting");
+  assert.equal(parent("idle", "idle"), "waiting");
   assert.equal(parent("needs you", "working"), "needs you");
+  const alone = resolveIdle(threads.slice(0, 1), new Map([["p", "idle"]]));
+  assert.equal(alone.get("p"), "needs you");
+});
+
+test("a parent names its open children with their status", () => {
+  const thread = (agentId: string, parentAgentId: string | null) => ({
+    ...{ agentId, parentAgentId },
+    title: `Title ${agentId}`,
+  });
+  const threads = [thread("p", null), thread("a", "p"), thread("b", "p"), thread("x", null)];
+  const statuses = new Map([["a", "needs you" as const]]);
+  assert.equal(childrenText("p", threads, statuses), "Title a (needs you), Title b");
+  assert.equal(childrenText("x", threads, statuses), "");
+});
+
+test("Cmd+L goes back to the browser, and a key that the user chose stays", () => {
+  const key = "@paseo:keyboard-shortcut-overrides";
+  const free = (saved: string | null) => {
+    const data = new Map(saved === null ? [] : [[key, saved]]);
+    freeAddressBar({
+      getItem: (name) => data.get(name) ?? null,
+      setItem: (name, value) => void data.set(name, value),
+    });
+    return JSON.parse(data.get(key)!) as unknown;
+  };
+  const off = { "message-input-focus-cmd-l-mac": null, "message-input-focus-ctrl-l-non-mac": null };
+  assert.deepEqual(free(null), off);
+  assert.deepEqual(free('{"other":"Cmd+J"}'), { other: "Cmd+J", ...off });
+  const own = { ...off, "message-input-focus-cmd-l-mac": "Cmd+I" };
+  assert.deepEqual(free(JSON.stringify(own)), own);
+  freeAddressBar(undefined);
 });
 
 test("settings from before the switches turn both on", () => {

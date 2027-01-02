@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { tail, type RunResult, type Runner } from "./exec.ts";
-import type { Store, Wait } from "./state.ts";
+import type { CiState } from "./repos.ts";
+import type { Deploy, Store, Wait } from "./state.ts";
 
 export interface WaitInput {
   reason: string;
@@ -13,12 +14,20 @@ interface WaitsOptions {
   store: Store;
   run: Runner;
   folder: (thread: string) => string;
+  ci: (thread: string, deploy: Deploy) => Promise<CiState>;
   send: (thread: string, text: string, messageId: string) => Promise<void>;
+}
+
+interface Reading {
+  ended: boolean;
+  title: string;
+  text: string;
 }
 
 const CHECK_LIMIT_MS = 60_000;
 const OUTPUT_LINES = 40;
 const MAX_WAITS = 5;
+const DEPLOY_SECONDS = 30;
 // The shell cannot start the command. A grep of a missing file also exits with 2.
 const broken = ({ code, output }: RunResult) =>
   code === 126 || code === 127 || (code === 2 && /syntax error|unexpected EOF/.test(output));
@@ -65,6 +74,33 @@ export class Waits {
     return `Wait ${wait.id} runs until ${wait.deadline}. End your turn now. The result comes as a message, also after a restart. The first check ended with exit code ${first.code}:\n\n${output}`;
   }
 
+  /** Follows a commit that landed: first its CI, and then the live check, if there is one. */
+  follow(
+    thread: string,
+    deploy: Deploy,
+    { command, deadlineMinutes }: { command: string; deadlineMinutes: number },
+  ): void {
+    const { store } = this.o;
+    const older = this.of(thread).find((wait) => wait.deploy?.repo === deploy.repo);
+    // The new commit contains the older one, so one result is enough.
+    if (older?.deploy) {
+      deploy.intro = `${older.deploy.intro}\n\n${deploy.intro}`;
+      delete store.state.waits[older.id];
+    }
+    const id = randomUUID().slice(0, 8);
+    store.state.waits[id] = {
+      id,
+      thread,
+      reason: `${command ? "CI and the live check" : "CI"} of ${deploy.repo}`,
+      command,
+      everySeconds: DEPLOY_SECONDS,
+      deadline: new Date(Date.parse(deploy.landedAt) + deadlineMinutes * 60_000).toISOString(),
+      deploy,
+      outcome: null,
+    };
+    store.save();
+  }
+
   cancel(thread: string, id: string): void {
     const { store } = this.o;
     if (store.state.waits[id]?.thread !== thread)
@@ -89,15 +125,12 @@ export class Waits {
     this.busy.add(wait.id);
     try {
       if (wait.outcome === null) {
-        const result = await this.check(wait.thread, wait.command);
+        const { ended, title, text } = await (wait.deploy
+          ? this.readDeploy(wait, wait.deploy)
+          : this.readCheck(wait));
         this.nextAt.set(wait.id, now + wait.everySeconds * 1000);
-        const late = Date.parse(wait.deadline) <= now;
-        if (!live() || (result.code !== 0 && !late)) return;
-        const title =
-          result.code === 0
-            ? "The wait ended, because the check passed"
-            : `The wait ended at its deadline, and the check still fails with exit code ${result.code}`;
-        wait.outcome = `${title}: ${wait.reason}\n\n${shown(result)}`;
+        if (!live() || (!ended && Date.parse(wait.deadline) > now)) return;
+        wait.outcome = `${title}\n\n${text}`;
         store.save();
       }
       // A turn now would hit the usage limit again.
@@ -112,6 +145,51 @@ export class Waits {
     } finally {
       this.busy.delete(wait.id);
     }
+  }
+
+  private async readCheck(wait: Wait): Promise<Reading> {
+    const result = await this.check(wait.thread, wait.command);
+    const title =
+      result.code === 0
+        ? "The wait ended, because the check passed"
+        : `The wait ended at its deadline, and the check still fails with exit code ${result.code}`;
+    return { ended: result.code === 0, title: `${title}: ${wait.reason}`, text: shown(result) };
+  }
+
+  private async readDeploy(wait: Wait, deploy: Deploy): Promise<Reading> {
+    const say = (ended: boolean, title: string, text: string) => ({
+      ended,
+      title: `${deploy.intro}\n\n${title}`,
+      text,
+    });
+    const ci = await this.o
+      .ci(wait.thread, deploy)
+      // GitHub can be down for a time. The deadline still ends the wait.
+      .catch((error: unknown): CiState => ({ state: "running", text: String(error) }));
+    if (ci.state === "failed")
+      return say(true, "CI failed, so the change is not live. Repair it now.", ci.text);
+    if (ci.state === "running")
+      return say(false, "CI did not end before the deadline. Find out why.", ci.text);
+    if (!wait.command)
+      return say(
+        true,
+        "CI ended well. Now prove that the change works in the live system.",
+        ci.text,
+      );
+    const result = await this.check(wait.thread, wait.command);
+    const text = `${ci.text}\n\n${shown(result)}`;
+    if (result.code === 0) return say(true, "CI ended well, and the live check passes.", text);
+    if (broken(result))
+      return say(
+        true,
+        `CI ended well, but the live check does not work, exit code ${result.code}.`,
+        text,
+      );
+    return say(
+      false,
+      `CI ended well, but the live check still fails at the deadline, exit code ${result.code}.`,
+      text,
+    );
   }
 
   private check(thread: string, command: string): Promise<RunResult> {

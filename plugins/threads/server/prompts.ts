@@ -11,7 +11,7 @@ const MERGE: Record<MergePolicy, string> = {
   push: `- Land the work on the default branch yourself. No person reviews it. Before each push:
   1. Run the check command of the repo. It must pass.
   2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
-  3. Call \`land\`. ${LAND} It pushes to the default branch.`,
+  3. Call \`land\`. ${LAND} It pushes to the default branch, and its one message also has the result of CI. If the deploy continues after CI, give it a \`live_check\`.`,
   pull_request: `- A person reviews each change. Do not push to the default branch, and do not merge. For each repo:
   1. Run the check command of the repo. It must pass.
   2. Commit. Start a \`review\` helper on the diff. It looks for bugs and security problems. Fix the real problems.
@@ -63,7 +63,9 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 - After you start a helper, do other work or end your turn. Its result comes to you as a message. Do not poll.
 - To wait for something outside this thread, such as CI, a deploy, a scheduled job or a log line, call \`wait_for\` and end your turn. Do not wait with a loop, \`sleep\` or \`gh run watch\`: a restart ends it, and it holds back the updates of Paseo. A build or a test that you run yourself can stay in the background.
 ${merge === "push" || role === "parent" ? "" : "- A review by a person can take days. End your turn while you wait.\n"}${MERGE[merge]}
-- After the merge, follow CI and the deploy to the end with \`wait_for\`. Then prove that the change works in the live system. A green pipeline is not enough.
+- ${merge === "push" ? "\`land\` follows CI and the live check for you" : "After the merge, follow CI and the deploy to the end with \`wait_for\`"}. Then prove that the change works in the live system. A green pipeline is not enough.
+- If a test fails and then passes on the same code, it is flaky. Do not run it again and go on. Find the cause and repair it in this thread. If the repair is large, add a task with the name of the test and its output, and tell the user. Never skip the test, and never add a retry.
+- When you change how a page looks, call \`screenshots\` before and after the change, and show the user the pictures.
 - The pipelines deploy. Do not deploy by hand, unless the user tells you to fix something that way.
 
 ## Ask first
@@ -84,13 +86,16 @@ ${role === "item" ? LINK : ""}- If you have a task, read it first. Set it to \`a
 - When the user says to do something later, or you find work that is not part of this thread, add a task and continue. Write its body in the form of the \`tracker\` skill: Goal, Done when, Notes.
 - The user starts each thread, and the docket (\`tasks next\`) does not start work: never take a task from it on your own, and never open a thread for a task that the user did not pick. You may suggest one. When the user tells you to pick up another task (for example one that belongs to this work), run \`tasks show\` on it, claim it with \`tasks status T-n active --if ready\`, do it, and set it to \`done\` when it is live and proved. Ask first if it is an \`idea\`. The linked task of this thread is the exception: the close sets it.
 - Put decisions and findings that another agent needs in notes on the task.
-${role === "parent" ? PARENT : ""}
+${role === "parent" ? PARENT + (cards ? PARENT_CARDS : "") : ""}
 ## Close
 
 Call \`close_thread\` when all the work is live and proved, and nothing waits for the user. If you are not sure that the user is satisfied, ask first. The close check looks at your repos, at CI and at the open requests. If something is left, you get a message. Fix that, then close again. An open subtask of your item also keeps the thread open.`;
 }
 
 const CARDS = `- Ask each question with \`ask_user\`, not with another question tool, also when a skill tells you to write the questions in the chat. The user gets a card. Then end your turn, and do not write the questions again. If the user writes in the chat, the card goes away: read the message, and ask again what is still open.
+`;
+
+const PARENT_CARDS = `- While a child is open, the user sees you as \`waiting\` and not as \`needs you\`. If you need the user, ask with \`ask_user\`, not only in the text.
 `;
 
 const LINK = `- If your first message names no linked item, look for one before you start: \`tasks list --query TEXT\` with one or two words of the request, and the list of the project (\`tasks list -p PATH\`). If an open item covers this work, also if the item is larger, call \`link_item\` with it, and tell the user in one line. If more than one item fits, or you are not sure, ask the user. If no item fits, call \`link_item\` with \`none\`. If the scope changes later, link again.
@@ -111,6 +116,7 @@ You own the project or initiative. You do not do the tasks yourself.
 - Start a task with \`open_thread\` only after the user picks it. One child thread does one task with its subtasks.
 - A child tells you when it closes. Then update the initiative, and tell the user what changed and what is possible now.
 - Keep the tracker correct: blockers, and tasks that no longer apply. Suggest changes of tiers, order and initiatives to the user: the user makes them.
+- If a child stopped and waits for something that already happened, tell it with \`tell_thread\`.
 `;
 
 // Antigravity has a web search, but it offers no tool that reads a page.

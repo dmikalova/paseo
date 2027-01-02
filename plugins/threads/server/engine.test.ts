@@ -7,7 +7,7 @@ import { threadSettings } from "../shared/contracts.ts";
 import { nest } from "../shared/nest.ts";
 import { Engine, finalText, type EngineOptions } from "./engine.ts";
 import type { RunResult } from "./exec.ts";
-import type { LandStep, RepoState } from "./repos.ts";
+import type { CiState, LandStep, RepoState } from "./repos.ts";
 import { fixVerdict, mayClose, threadPrompt } from "./prompts.ts";
 import { addUsage, Store } from "./state.ts";
 import { threadTools } from "./tools.ts";
@@ -53,6 +53,7 @@ function setup(profiles = PROFILES) {
     steps: [] as LandStep[],
     landed: [] as string[],
     landProblem: null as string | null,
+    ci: { state: "passed", text: "- CI: success" } as CiState,
     weakened: [] as string[],
     check: { code: 1, output: "not yet" } as RunResult,
     checks: [] as string[],
@@ -138,6 +139,7 @@ function setup(profiles = PROFILES) {
         if (step.kind === "ok") world.landed.push(repo);
         return step;
       },
+      ciState: async () => world.ci,
       head: async () => "before",
       weakened: async () => world.weakened,
       remove: async (slug: string, { scratch }: { scratch: boolean }) =>
@@ -723,14 +725,16 @@ test("a report that fails to arrive is sent again", async () => {
   assert.equal(t.options.store.helpers().length, 0);
 });
 
+const MINUTE = 60_000;
+
 // The steps of a landing run after the tool returned.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-async function landing(steps: LandStep[]) {
+async function landing(steps: LandStep[], options = {}) {
   const t = setup();
   t.world.steps = steps;
   const { agentId } = await t.engine.open({ request: "a", role: "item" });
-  assert.match(await t.engine.land(agentId, "alpha"), /End your turn/);
+  assert.match(await t.engine.land(agentId, "alpha", options), /End your turn/);
   await settle();
   const fixer = () => t.running(agentId).find(({ kind }) => kind === "fix")!;
   const repair = async (report: string) => {
@@ -742,11 +746,20 @@ async function landing(steps: LandStep[]) {
 
 const FAILED: LandStep = { kind: "check", text: "lint failed" };
 
-test("a good landing pushes and tells the thread", async () => {
+test("a good landing pushes, follows CI, and tells the thread one time", async () => {
   const t = await landing([]);
   assert.deepEqual(t.world.landed, ["alpha"]);
+  t.world.ci = { state: "running", text: "- CI: in_progress" };
+  await t.engine.waits.tick();
+  assert.equal(t.sent.length, 0);
+  assert.equal(t.engine.list()[0].waits[0].reason, "CI of alpha");
+  assert.match(await t.engine.close(t.agentId, "done"), /Wait \w+ runs: CI of alpha/);
+  t.world.ci = { state: "passed", text: "- CI: success" };
+  await t.engine.waits.tick(Date.now() + MINUTE);
   assert.equal(t.sent.length, 1);
   assert.match(t.sent[0], /alpha landed at abcdef1234\. It is on the default branch/);
+  assert.match(t.sent[0], /CI ended well[\s\S]*CI: success/);
+  assert.deepEqual(t.options.store.state.waits, {});
   assert.deepEqual(t.options.store.state.landings, {});
 });
 
@@ -760,6 +773,7 @@ test("a failed hook goes to a Sonnet helper, and its repair lands", async () => 
   await assert.rejects(t.engine.land(t.agentId, "alpha"), /already runs/);
   await t.repair("Fixed the import.\nFIX: DONE");
   assert.deepEqual(t.world.landed, ["alpha"]);
+  await t.engine.waits.tick();
   assert.match(t.sent.at(-1)!, /made these repairs[\s\S]*Fixed the import/);
 });
 
@@ -836,11 +850,64 @@ test("a landing continues after a restart, and its result is not lost", async ()
   await settle();
   assert.deepEqual(t.world.landed, ["alpha"]);
   assert.equal(t.sent.length, 0);
+  assert.deepEqual(store.state.landings, {});
+  await engine.waits.tick();
+  assert.equal(t.sent.length, 0);
   t.world.sendFails = false;
-  await engine.tick();
+  const again = new Engine({ ...t.options, store: new Store(t.file) });
+  await again.waits.tick();
   assert.match(t.sent[0], /alpha landed/);
   assert.deepEqual(t.world.landed, ["alpha"]);
   assert.deepEqual(store.state.landings, {});
+});
+
+test("a failed CI run ends the landing before its live check", async () => {
+  const t = await landing([], { liveCheck: "curl" });
+  t.world.ci = { state: "failed", text: "- CI: failure" };
+  await t.engine.waits.tick();
+  assert.match(t.sent[0], /alpha landed[\s\S]*CI failed, so the change is not live[\s\S]*failure/);
+  assert.deepEqual(t.world.checks, []);
+});
+
+test("a live check runs after CI, until it passes or the deadline comes", async () => {
+  const live = { liveCheck: "curl", deadlineMinutes: 30 };
+  const good = await landing([], live);
+  assert.equal(good.engine.list()[0].waits[0].reason, "CI and the live check of alpha");
+  await good.engine.waits.tick();
+  assert.equal(good.sent.length, 0);
+  good.world.check = { code: 0, output: "v2" };
+  await good.engine.waits.tick(Date.now() + MINUTE);
+  assert.match(good.sent[0], /the live check passes[\s\S]*v2/);
+
+  const late = await landing([], live);
+  await late.engine.waits.tick(Date.now() + 31 * MINUTE);
+  assert.match(late.sent[0], /still fails at the deadline, exit code 1[\s\S]*not yet/);
+
+  const wrong = await landing([], live);
+  wrong.world.check = { code: 127, output: "crl: not found" };
+  await wrong.engine.waits.tick();
+  assert.match(wrong.sent[0], /does not work, exit code 127/);
+});
+
+test("the deadline ends a deploy also when GitHub does not answer", async () => {
+  const t = await landing([]);
+  t.options.repos.ciState = async () => {
+    throw new Error("GitHub is down");
+  };
+  await t.engine.waits.tick();
+  assert.equal(t.sent.length, 0);
+  await t.engine.waits.tick(Date.now() + 61 * MINUTE);
+  assert.match(t.sent[0], /did not end before the deadline[\s\S]*GitHub is down/);
+});
+
+test("a second landing of a repo replaces the wait of the first", async () => {
+  const t = await landing([]);
+  await t.engine.land(t.agentId, "alpha");
+  await settle();
+  assert.equal(t.engine.list()[0].waits.length, 1);
+  await t.engine.waits.tick();
+  assert.equal(t.sent.length, 1);
+  assert.equal(t.sent[0].match(/alpha landed/g)?.length, 2);
 });
 
 test("an archive during the check stops the push", async () => {
@@ -863,7 +930,6 @@ test("no clear repair verdict means a review", () => {
   assert.equal(fixVerdict("all good"), "REVIEW");
 });
 
-const MINUTE = 60_000;
 const ci = { reason: "CI of alpha", command: "check", everySeconds: 60, deadlineMinutes: 30 };
 
 test("a wait checks at its interval, and its result arrives once", async () => {

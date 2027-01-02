@@ -3,6 +3,7 @@ import { z } from "zod";
 import { helperKinds, questionSchema, roles, type Role } from "../shared/contracts.ts";
 import type { Engine } from "./engine.ts";
 import type { Repos } from "./repos.ts";
+import { takeShots } from "./shots.ts";
 
 /** The tools of a thread. A research thread cannot change repos or start work. */
 export function threadTools(
@@ -114,9 +115,56 @@ export function threadTools(
       name: "land",
       title: "Land a repo",
       description:
-        "Push the commits of a repo. It rebases on the remote default branch, runs the full pre-commit hook, and pushes. A helper repairs a conflict or a failed hook, up to 3 times. Commit and review first. It returns at once: end your turn, and do not change the worktree until the result comes as a message. It is the only way to push.",
-      input: z.object({ repo: z.string().describe("The worktree to push, such as den") }),
-      execute: async ({ repo }, { agent }) => ({ text: await engine.land(agent.id, repo) }),
+        "Push the commits of a repo. It rebases on the remote default branch, runs the full pre-commit hook, and pushes. A helper repairs a conflict or a failed hook, up to 3 times. Commit and review first. On an instance that pushes to the default branch, it then follows CI with its deploy jobs, and the live check if you give one. It returns at once: end your turn, and do not change the worktree until the result comes as a message. It is the only way to push.",
+      input: z.object({
+        repo: z.string().describe("The worktree to push, such as den"),
+        live_check: z
+          .string()
+          .trim()
+          .default("")
+          .describe(
+            "A bash command that proves that the new version is live, such as a curl of the page with a grep for the new text. It runs after CI ends well, until it exits 0 or the deadline comes. It only reads, ends in less than 60 seconds, and must fail on the old version. Give one if the deploy continues after CI, such as on den. Without it, you get the message when CI ends.",
+          ),
+        deadline_minutes: z
+          .number()
+          .int()
+          .min(5)
+          .max(20_160)
+          .default(60)
+          .describe("When to stop and tell you, from the push. CI and the live check share it"),
+      }),
+      execute: async ({ repo, live_check, deadline_minutes }, { agent }) => ({
+        text: await engine.land(agent.id, repo, {
+          liveCheck: live_check,
+          deadlineMinutes: deadline_minutes,
+        }),
+      }),
+    }),
+    defineAgentTool({
+      name: "screenshots",
+      title: "Compare screenshots",
+      description:
+        "Show the user how a page looked before and after a change, on a phone and on a desktop. Call it with the stage before, then change the page, and call it with the stage after. It returns pictures as Markdown, with both versions side by side, for your message to the user. It matches pages by their path, so before can be the live site and after a local server. It has no login: for a page that needs one, use a local server that has a test user.",
+      input: z.object({
+        stage: z.enum(["before", "after"]),
+        urls: z
+          .array(z.url({ protocol: /^https?$/ }))
+          .min(1)
+          .max(6),
+        dark: z.boolean().default(false).describe("Use the dark color scheme"),
+        full_page: z
+          .boolean()
+          .default(false)
+          .describe("Take the whole page, not only the first screen"),
+      }),
+      execute: async ({ stage, urls, dark, full_page }, { agent }) => ({
+        text: await takeShots(repos.folder(engine.thread(agent.id).slug), {
+          stage,
+          urls,
+          dark,
+          fullPage: full_page,
+        }),
+      }),
     }),
     defineAgentTool({
       name: "wait_for",

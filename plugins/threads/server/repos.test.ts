@@ -46,6 +46,8 @@ interface Gh {
   runs: unknown[];
   // The green runs of the default branch.
   later: unknown[];
+  // The newest runs of the default branch, in all states.
+  newest: unknown[];
   pulls: { head: { sha: string }; base: { ref: string }; [key: string]: unknown }[];
 }
 
@@ -67,7 +69,10 @@ function setup(repoNames = ["alpha"]) {
     git(clones, "clone", "-q", join(root, `${name}.git`), name);
     identity(join(clones, name));
   }
-  const gh: Gh = { runs: [{ conclusion: "success", status: "completed" }], later: [], pulls: [] };
+  const gh: Gh = {
+    runs: [{ conclusion: "success", status: "completed" }],
+    ...{ later: [], newest: [], pulls: [] },
+  };
   const hook = {
     calls: [] as string[],
     run: async (_dir: string): Promise<RunResult> => ({ code: 0, output: "" }),
@@ -75,7 +80,8 @@ function setup(repoNames = ["alpha"]) {
   const fake: Runner = async (command, args, options) => {
     if (command === "paseo-trust") return { code: 0, output: "" };
     if (command === "gh") {
-      const answer = args[0] === "api" ? gh.pulls : args.includes("--branch") ? gh.later : gh.runs;
+      const branch = args.includes("--status") ? gh.later : gh.newest;
+      const answer = args[0] === "api" ? gh.pulls : args.includes("--branch") ? branch : gh.runs;
       return { code: 0, output: JSON.stringify(answer) };
     }
     if (command === "lefthook") {
@@ -287,6 +293,41 @@ test("a cancelled run counts as green after a later green run with the commit", 
   assert.match((await repos.inspect("t"))[0].problems[0], /is cancelled/);
   gh.later = [{ headSha: head }];
   assert.deepEqual((await repos.inspect("t"))[0].problems, []);
+});
+
+test("the state of CI says if the commit is live", async () => {
+  const { repos, gh } = setup();
+  const { path } = await repos.add("t", "alpha");
+  mkdirSync(join(path, ".github", "workflows"), { recursive: true });
+  const before = git(path, "rev-parse", "HEAD");
+  commit(path, ".github/workflows/ci.yaml");
+  push(path, "HEAD:main");
+  const sha = git(path, "rev-parse", "HEAD");
+  const landedAt = new Date().toISOString();
+  const read = (minutes = 0) =>
+    repos.ciState("t", "alpha", { sha, landedAt }, Date.now() + minutes * 60_000);
+  const ci = { databaseId: 1, attempt: 1, workflowName: "CI", url: "u" };
+
+  gh.runs = [];
+  assert.equal((await read()).state, "running");
+  assert.deepEqual(await read(4), { state: "passed", text: "No CI workflow ran for the commit." });
+  gh.runs = [{ ...ci, status: "in_progress", conclusion: "" }];
+  assert.equal((await read()).state, "running");
+  gh.runs = [{ ...ci, status: "completed", conclusion: "success" }];
+  assert.deepEqual(await read(), { state: "passed", text: "- CI: success, u" });
+  gh.runs = [{ ...ci, attempt: 2, status: "completed", conclusion: "success" }];
+  assert.match((await read()).text, /ran again on the same commit[\s\S]*flaky/);
+  gh.runs = [{ ...ci, status: "completed", conclusion: "failure" }];
+  const failed = await read();
+  assert.equal(failed.state, "failed");
+  assert.match(failed.text, /CI: failure, u[\s\S]*flaky/);
+
+  // A newer push cancelled the run, and its own run did not end yet.
+  gh.runs = [{ ...ci, status: "completed", conclusion: "cancelled" }];
+  gh.newest = [{ status: "in_progress", headSha: before }];
+  assert.equal((await read()).state, "failed");
+  gh.newest = [{ status: "in_progress", headSha: sha }];
+  assert.equal((await read()).state, "running");
 });
 
 // Another person pushes to the default branch.

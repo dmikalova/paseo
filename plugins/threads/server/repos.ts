@@ -36,6 +36,10 @@ const CHECK_FILE =
 const CHECK_OFF =
   /nolint|(?:eslint|oxlint|markdownlint)-disable|@ts-(?:ignore|expect-error|nocheck)|deno-lint-ignore|gitleaks:allow/;
 
+const RERUN = "A run passed only after it ran again on the same commit.";
+const FLAKY =
+  "If a test failed and then passes on the same code, it is flaky. Find the cause and repair it. Do not run it again and go on.";
+
 /** The result of one step of a landing. `sha` is the commit that passed. */
 export type LandStep =
   | { kind: "ok"; sha: string }
@@ -47,7 +51,15 @@ export interface RepoState {
   problems: string[];
 }
 
+/** The CI of a commit. `text` says what ran, or what went wrong. */
+export interface CiState {
+  state: "running" | "failed" | "passed";
+  text: string;
+}
+
 interface CiRun {
+  databaseId: number;
+  attempt: number;
   status: string;
   conclusion: string;
   workflowName: string;
@@ -67,6 +79,9 @@ const NAME = /^(?:([A-Za-z0-9][\w-]*)\/)?([A-Za-z0-9_.-]+)$/;
 const BUILD_OUTPUT =
   /(?:^|\/)(?:node_modules|dist|dist-ssr|build|out|target|bin|coverage|tmp|vendor|\.terraform|\.terragrunt-cache|\.cache|\.vite|\.next|\.turbo|\.deno|__pycache__|\.pytest_cache|\.venv)\/|\.(?:log|out|test|tsbuildinfo|coverprofile|pyc)$|(?:^|\/)\.DS_Store$/;
 const CI_PASSED = new Set(["success", "skipped", "neutral"]);
+const CI_FIELDS = "databaseId,attempt,status,conclusion,workflowName,url,headSha";
+// After this time without a run, no workflow applies to the commit.
+const CI_START_MS = 3 * 60_000;
 
 /** The worktrees of the threads. The shared clones are only a source for them. */
 export class Repos {
@@ -320,6 +335,52 @@ export class Repos {
     return { kind: "ok", sha };
   }
 
+  /** Reads the CI of a commit on the default branch. */
+  async ciState(
+    slug: string,
+    repo: string,
+    { sha, landedAt }: { sha: string; landedAt: string },
+    now = Date.now(),
+  ): Promise<CiState> {
+    const dir = join(this.folder(slug), repo);
+    if (!existsSync(join(dir, ".github", "workflows")))
+      return { state: "passed", text: "The repo has no CI workflow." };
+    const runs = await this.ciRuns(dir, "--commit", sha);
+    if (runs.length === 0)
+      return now - Date.parse(landedAt) < CI_START_MS
+        ? { state: "running", text: "CI has no run for the commit yet." }
+        : { state: "passed", text: "No CI workflow ran for the commit." };
+    const base = await this.base(dir);
+    // The newer runs can be of a commit that this clone does not have yet.
+    await this.git(dir, "fetch", "--quiet", "origin");
+    const bad: CiRun[] = [];
+    let running = runs.some(({ status }) => status !== "completed");
+    for (const ci of runs) {
+      if (ci.status !== "completed" || CI_PASSED.has(ci.conclusion)) continue;
+      if (await this.repaired(dir, ci, sha, base)) continue;
+      if (ci.conclusion === "cancelled" && (await this.replaced(dir, ci, sha, base)))
+        running = true;
+      else bad.push(ci);
+    }
+    const list = (shown: CiRun[]) =>
+      shown
+        .map((ci) => `- ${ci.workflowName}: ${ci.conclusion || ci.status}, ${ci.url}`)
+        .join("\n");
+    if (bad.length > 0) {
+      const log = await this.run("gh", ["run", "view", `${bad[0].databaseId}`, "--log-failed"], {
+        cwd: dir,
+      });
+      const lines = tail(plain(log.output), 60).slice(-6000);
+      return { state: "failed", text: `${list(bad)}\n\n\`\`\`\n${lines}\n\`\`\`\n\n${FLAKY}` };
+    }
+    if (running) return { state: "running", text: list(runs) };
+    const again = runs.filter(({ attempt, conclusion }) => attempt > 1 && conclusion === "success");
+    return {
+      state: "passed",
+      text: [list(runs), ...(again.length > 0 ? [`${RERUN} ${FLAKY}`] : [])].join("\n\n"),
+    };
+  }
+
   /** Names what a repair changed that can make a check weaker. */
   async weakened(slug: string, repo: string, from: string): Promise<string[]> {
     const dir = join(this.folder(slug), repo);
@@ -480,32 +541,39 @@ export class Repos {
     base: string,
     noCi: boolean,
   ): Promise<string[]> {
-    const fields = "status,conclusion,workflowName,url,headSha";
-    const list = async (...filter: string[]) =>
-      JSON.parse(
-        await mustRun(this.run, "gh", ["run", "list", ...filter, "--json", fields], dir),
-      ) as CiRun[];
     const short = sha.slice(0, 8);
-    const runs = await list("--commit", sha);
+    const runs = await this.ciRuns(dir, "--commit", sha);
     // GitHub needs some seconds to start the runs of a new commit.
     if (runs.length === 0 && !noCi && existsSync(join(dir, ".github", "workflows")))
       return [`CI has no run for ${short} yet. If no workflow applies, name the repo in no_ci`];
     const problems: string[] = [];
     for (const ci of runs) {
       if (CI_PASSED.has(ci.conclusion)) continue;
-      // A newer push can cancel this run or repair it. Its green run then counts.
-      if (ci.status === "completed") {
-        const later = await list(
-          ...["--branch", base, "--workflow", ci.workflowName],
-          ...["--status", "success", "--limit", "20"],
-        );
-        if (await this.anyContains(dir, later, sha)) continue;
-      }
+      if (ci.status === "completed" && (await this.repaired(dir, ci, sha, base))) continue;
       problems.push(
         `CI "${ci.workflowName}" is ${ci.conclusion || ci.status} for ${short}: ${ci.url}`,
       );
     }
     return problems;
+  }
+
+  private async ciRuns(dir: string, ...filter: string[]): Promise<CiRun[]> {
+    const args = ["run", "list", ...filter, "--json", CI_FIELDS];
+    return JSON.parse(await mustRun(this.run, "gh", args, dir)) as CiRun[];
+  }
+
+  // A newer push can cancel a run or repair it. Its green run then counts.
+  private async repaired(dir: string, ci: CiRun, sha: string, base: string): Promise<boolean> {
+    const filter = ["--branch", base, "--workflow", ci.workflowName, "--limit", "20"];
+    return this.anyContains(dir, await this.ciRuns(dir, ...filter, "--status", "success"), sha);
+  }
+
+  private async replaced(dir: string, ci: CiRun, sha: string, base: string): Promise<boolean> {
+    const filter = ["--branch", base, "--workflow", ci.workflowName, "--limit", "20"];
+    const newer = (await this.ciRuns(dir, ...filter)).filter(
+      ({ status }) => status !== "completed",
+    );
+    return this.anyContains(dir, newer, sha);
   }
 
   private async anyContains(dir: string, runs: CiRun[], sha: string): Promise<boolean> {

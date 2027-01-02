@@ -84,6 +84,9 @@ export interface Landing {
   // How often another push came first.
   moves: number;
   fixes: string[];
+  // A landing from before these fields has none.
+  liveCheck?: string;
+  deadlineMinutes?: number;
   // Saved before the delivery, so a restart sends the same message again.
   outcome: string | null;
 }
@@ -96,6 +99,15 @@ export interface Round {
   answer: string | null;
 }
 
+/** A commit that landed, until its CI ends. */
+export interface Deploy {
+  repo: string;
+  sha: string;
+  landedAt: string;
+  // What the thread must know about the landing, before the result.
+  intro: string;
+}
+
 /** An event that a thread waits for. */
 export interface Wait {
   id: string;
@@ -105,6 +117,8 @@ export interface Wait {
   command: string;
   everySeconds: number;
   deadline: string;
+  // The wait follows a commit that landed. The command is then its live check, or empty.
+  deploy?: Deploy;
   // Saved before the delivery, so a restart sends the same message again.
   outcome: string | null;
 }

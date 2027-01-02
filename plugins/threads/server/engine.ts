@@ -83,6 +83,7 @@ export class Engine {
       store,
       run,
       folder: (agentId) => repos.folder(this.thread(agentId).slug),
+      ci: (agentId, deploy) => repos.ciState(this.thread(agentId).slug, deploy.repo, deploy),
       send: async (agentId, text, messageId) => {
         await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue", messageId });
       },
@@ -491,8 +492,14 @@ export class Engine {
   // ---- Landing --------------------------------------------------------------
 
   /** Starts the push of a repo. The result comes to the thread as a message. */
-  async land(agentId: string, repo: string): Promise<string> {
-    const { store, repos } = this.o;
+  async land(
+    agentId: string,
+    repo: string,
+    { liveCheck = "", deadlineMinutes = 60 }: { liveCheck?: string; deadlineMinutes?: number } = {},
+  ): Promise<string> {
+    const { store, repos, merge } = this.o;
+    if (liveCheck && merge !== "push")
+      throw new Error("A live check needs the merge. Land without it, and use wait_for later");
     const thread = this.thread(agentId);
     const key = `${agentId}/${repo}`;
     const check = () => {
@@ -525,11 +532,13 @@ export class Engine {
       tries: 0,
       moves: 0,
       fixes: [],
+      liveCheck,
+      deadlineMinutes,
       outcome: null,
     };
     store.save();
     void this.advance(key);
-    return `The landing of ${repo} runs. End your turn, and do not change the worktree. The result comes as a message.`;
+    return `The landing of ${repo} runs. End your turn, and do not change the worktree. ${merge === "push" ? "The result comes as one message, after the push and the end of CI." : "The result comes as a message."}`;
   }
 
   private landings(agentId: string): Landing[] {
@@ -567,8 +576,11 @@ export class Engine {
       if (!live()) return;
       if (step.kind === "ok") {
         step = await repos.publish(slug, repo, merge, step.sha);
-        if (step.kind === "ok")
-          return this.endLanding(key, landing, landedText(landing, merge, step.sha));
+        if (step.kind === "ok") {
+          const text = landedText(landing, merge, step.sha);
+          if (merge !== "push") return this.endLanding(key, landing, text);
+          return this.followLanding(key, landing, step.sha, text);
+        }
       }
       if (step.kind === "stop")
         return this.endLanding(
@@ -603,6 +615,19 @@ export class Engine {
       });
       return;
     }
+  }
+
+  // One save moves the record, so a restart has the landing or its wait.
+  private followLanding(key: string, landing: Landing, sha: string, intro: string): void {
+    const { store } = this.o;
+    if (store.state.landings[key] !== landing) return;
+    const { repo, thread, liveCheck: command = "", deadlineMinutes = 60 } = landing;
+    delete store.state.landings[key];
+    this.waits.follow(
+      thread,
+      { repo, sha, intro, landedAt: new Date().toISOString() },
+      { command, deadlineMinutes },
+    );
   }
 
   private async afterFix(
@@ -1088,7 +1113,7 @@ function landedText(landing: Landing, merge: prompts.MergePolicy, sha: string): 
   const { repo, fixes } = landing;
   const next =
     merge === "push"
-      ? "It is on the default branch. Watch CI and the deploy now."
+      ? "It is on the default branch."
       : "The branch of the thread is pushed. Open a pull request, if there is none.";
   return `${repo} landed at ${sha.slice(0, 10)}. ${next}${fixes.length > 0 ? `\n\nThe landing made these repairs:\n\n${fixes.join("\n\n---\n\n")}` : ""}`;
 }

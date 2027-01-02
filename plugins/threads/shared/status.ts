@@ -27,22 +27,36 @@ export function threadStatus(
   return runningCount > 0 || thread.waits.length > 0 ? "waiting" : "idle";
 }
 
-/** An idle thread waits for a child that is not idle itself, or else for the user. */
+/** An idle thread waits for its open children, or else for the user. */
 export function resolveIdle(
   threads: Pick<ThreadView, "agentId" | "parentAgentId">[],
   statuses: ReadonlyMap<string, ThreadStatus | "idle">,
 ): Map<string, ThreadStatus> {
-  const waitsFor = new Set(
+  // A child that needs the user says so itself, so its parent stays gray.
+  const parents = new Set(
     threads
-      .filter(({ agentId }) =>
-        ["working", "waiting", "closing"].includes(statuses.get(agentId) ?? ""),
-      )
+      .filter(({ agentId }) => statuses.has(agentId))
       .map(({ parentAgentId }) => parentAgentId),
   );
   return new Map(
     [...statuses].map(([id, status]) => [
       id,
-      status !== "idle" ? status : waitsFor.has(id) ? "waiting" : "needs you",
+      status !== "idle" ? status : parents.has(id) ? "waiting" : "needs you",
     ]),
   );
+}
+
+/** Names the open children of a thread, each with its status. */
+export function childrenText(
+  parent: string,
+  threads: Pick<ThreadView, "agentId" | "parentAgentId" | "title">[],
+  statuses: ReadonlyMap<string, ThreadStatus>,
+): string {
+  return threads
+    .filter(({ parentAgentId }) => parentAgentId === parent)
+    .map(({ agentId, title }) => {
+      const status = statuses.get(agentId);
+      return status ? `${title} (${status})` : title;
+    })
+    .join(", ");
 }
