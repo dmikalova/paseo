@@ -46,7 +46,10 @@ test("the status of a thread comes from its agent, helpers and questions", () =>
   const running = { ...agent, status: "running" };
   assert.equal(threadStatus(thread, agent), "idle");
   assert.equal(threadStatus(thread, running), "working");
-  assert.equal(threadStatus(thread, { ...agent, backgroundWork: { count: 1 } }), "working");
+  assert.equal(threadStatus(thread, { ...agent, backgroundWork: { count: 1 } }), "waiting");
+  assert.equal(threadStatus(thread, { ...running, backgroundWork: { count: 1 } }), "working");
+  const heartbeat = { count: 1, runningCount: 0 };
+  assert.equal(threadStatus(thread, { ...agent, backgroundWork: heartbeat }), "idle");
   assert.equal(threadStatus(thread, { ...running, pendingPermissions: [{}] }), "needs you");
   const helpers = [{ title: "h", kind: "build", state: "queued" }];
   assert.equal(threadStatus({ ...thread, helpers }, agent), "working");
@@ -84,7 +87,7 @@ test("an idle parent waits for a child that works, and else for the user", () =>
     { agentId: "p", parentAgentId: null },
     { agentId: "c", parentAgentId: "p" },
   ];
-  const parent = (own: "idle" | "needs you", child: "working" | "closing" | "idle") =>
+  const parent = (own: "idle" | "needs you", child: "working" | "waiting" | "closing" | "idle") =>
     resolveIdle(
       threads,
       new Map([
@@ -93,6 +96,7 @@ test("an idle parent waits for a child that works, and else for the user", () =>
       ]),
     ).get("p");
   assert.equal(parent("idle", "working"), "waiting");
+  assert.equal(parent("idle", "waiting"), "waiting");
   assert.equal(parent("idle", "closing"), "waiting");
   assert.equal(parent("idle", "idle"), "needs you");
   assert.equal(parent("needs you", "working"), "needs you");

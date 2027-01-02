@@ -3,13 +3,15 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
 import type { ThreadStatus } from "../shared/status";
+import { PURPLE } from "./page";
 
 type Theme = PluginHostProps["theme"];
 
 // Paseo gives plugins only the text colors, so these copy statusDot* of its theme.ts.
+// The plugin changes the running color of Paseo to purple.
 const DOTS = {
-  light: { warning: "#b37824", danger: "#f12e2f", running: "#268ae0", tint: "1f" },
-  dark: { warning: "#db932e", danger: "#f7796d", running: "#5caaf6", tint: "29" },
+  light: { warning: "#b37824", danger: "#f12e2f", running: PURPLE.light, tint: "1f" },
+  dark: { warning: "#db932e", danger: "#f7796d", running: PURPLE.dark, tint: "29" },
 };
 
 // The part of the web animation API that the ring uses.

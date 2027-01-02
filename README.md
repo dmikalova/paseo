@@ -68,7 +68,7 @@ The image owns the values of the **Agents** tab in the Paseo settings. `paseo-se
 | System prompt (`daemon.appendSystemPrompt`) | The rules that every agent gets. | [`etc/paseo/system-prompt.md`](etc/paseo/system-prompt.md) |
 | Paseo tools (`daemon.mcp`) | On. `ENABLE_TOOL_SEARCH=true` makes Claude Code load a tool schema only when it needs the tool. | `paseo-setup` |
 | Browser tools (`daemon.browserTools`) | Off. These tools control the browser pane in the Paseo app, not a headless browser. Use Playwright in the container instead. | `paseo-setup` |
-| Dictation and voice mode (`features.dictation`, `features.voiceMode`) | Off. Paseo shows their buttons even if they are off, so the `threads` plugin hides the buttons. The native phone app continues to show them. | `paseo-setup`, `plugins/threads/client/voice.ts` |
+| Dictation and voice mode (`features.dictation`, `features.voiceMode`) | Off. Paseo shows their buttons even if they are off, so the `threads` plugin hides the buttons. The native phone app continues to show them. | `paseo-setup`, `plugins/threads/client/page.ts` |
 | Orchestration skills (`agents.skills.selection`) | None. This repo installs all skills, so only one tool writes to `~/.claude/skills` and `~/.agents/skills`. | `paseo-setup` |
 
 ### Agent skills
@@ -116,14 +116,14 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 
 | State | Meaning |
 | --- | --- |
-| `working` | The agent, a background command or a helper runs. |
-| `waiting` | The turn of the thread ended, and a child thread works. |
-| `needs you` | The thread has a question or a permission request, or its turn ended and no child works. |
+| `working` | The agent or a helper runs. |
+| `waiting` | The turn of the thread ended, and a background command or a child thread runs. The ring does not turn. A long build and a wait for a scheduled job both show this state. |
+| `needs you` | The thread has a question or a permission request, or its turn ended and nothing runs for it. |
 | `failed` | The last turn stopped with an error. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
-The marks and the colors are the same as for a workspace in Paseo: amber needs you, red failed, and blue works. A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
+The marks are the same as for a workspace in Paseo. Amber needs you, red failed, and purple works. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 
