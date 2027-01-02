@@ -1,6 +1,7 @@
 # Rules for work on den
 
 - At the start of each task, use the `using-agent-skills` skill to find the skills that apply. Then follow those skills.
+- Before you build or change a UI pattern for the browser, also use the `modern-web` skill.
 - Before you start a task, look for open PRs, branches and worktrees for the same task. If you find stale work, continue it. Do not start again.
 - Find the check command of the repo before you change code. Look in the magefile, the lefthook config, the package.json scripts and the CI workflows. Run the check before each commit.
 - A thread has a merge policy in its instructions. Follow it. Without one, do not push to main: open a PR with a conventional-commit title.

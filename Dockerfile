@@ -11,6 +11,8 @@ ARG CLAUDE_CODE_VERSION=2.1.358
 ARG NOTION_MCP_VERSION=2.5.2
 # renovate: datasource=npm depName=chrome-devtools-mcp
 ARG CHROME_DEVTOOLS_MCP_VERSION=1.17.0
+# renovate: datasource=npm depName=modern-web-guidance
+ARG MODERN_WEB_GUIDANCE_VERSION=1.0.5
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.103.2
 # renovate: datasource=golang-version depName=go
@@ -44,7 +46,8 @@ RUN set -eux; \
     npm install -g \
       "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
       "@notionhq/notion-mcp-server@${NOTION_MCP_VERSION}" \
-      "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"; \
+      "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}" \
+      "modern-web-guidance@${MODERN_WEB_GUIDANCE_VERSION}"; \
     npm cache clean --force
 
 # One go install for each module: go refuses packages from different modules
@@ -170,8 +173,8 @@ ENV GOMODCACHE=/home/paseo/.cache/go-mod \
 # containers, subuid and subgid: the nested podman setup.
 COPY etc/ /etc/
 # paseo-setup is the start-up setup script, paseo-trust marks folders as
-# trusted in Claude Code, notion-mcp starts the Notion MCP server, and vp runs
-# the Vite+ of the project. See the README.
+# trusted in Claude Code, notion-mcp starts the Notion MCP server, modern-web
+# searches the web guides, and vp runs the Vite+ of the project. See the README.
 COPY --chmod=0755 usr/local/bin/ /usr/local/bin/
 # The agent skills and the references that they cite. paseo-setup links them
 # into the skills folder of each agent. See the README.

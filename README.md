@@ -10,6 +10,7 @@ The image starts from `ghcr.io/getpaseo/paseo` and adds these tools:
 - `gh`, Go, `mage`, `lefthook` and `project-standards`, for the standard project check.
 - `vp` (Vite+), `pnpm`, `deno`, `tofu` and `terramate`, for the shared lefthook hooks of project-standards, and `sops` for the infrastructure stacks. `vp` is a wrapper: it runs the Vite+ that the project installed, and the version in the image only when there is none. Run `vp install` first in a new clone or worktree. OpenTofu keeps its providers in `~/.cache/tofu-plugins` (`TF_PLUGIN_CACHE_DIR`), so all stacks share them. The image has no credentials, so `tofu validate` still needs access to the key of the SOPS files.
 - Headless Chromium (`/usr/bin/chromium`), for the UI checks of the repos, and `chrome-devtools-mcp`. `paseo-setup` adds the `chrome-devtools` MCP server to Claude Code. Its command is `chrome-devtools-mcp-den`, a wrapper that starts the server headless, with a temporary profile, with no Chromium sandbox, and with no usage statistics.
+- The [Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) CLI, for the `modern-web` skill. Use the `modern-web` command, a wrapper that turns off the usage data.
 
 - Rootless podman with the `docker` command, so that agents can build and run containers. See [Containers](#containers).
 
@@ -71,7 +72,7 @@ The image owns the values of the **Agents** tab in the Paseo settings. `paseo-se
 
 ### Agent skills
 
-The image has the skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). `paseo-setup` links each skill into `~/.agents/skills`, `~/.claude/skills` and `~/.gemini/config/skills` at each start. It removes the links to skills that the image no longer has. A skill that the user adds to these folders stays. This repo adds two skills of its own: `grilling`, for the questions before a task, and `tracker`, for the `tasks` command. The skills cite `../../references/`, so each folder also gets a `references` link. The system prompt tells each agent to start with the `using-agent-skills` skill.
+The image has the skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). `paseo-setup` links each skill into `~/.agents/skills`, `~/.claude/skills` and `~/.gemini/config/skills` at each start. It removes the links to skills that the image no longer has. A skill that the user adds to these folders stays. This repo adds three skills of its own: `grilling`, for the questions before a task, `tracker`, for the `tasks` command, and `modern-web`, for the browser best practices. `modern-web` replaces the upstream skill of Modern Web Guidance, which is longer and runs the latest version with `npx`. The skills cite `../../references/`, so each folder also gets a `references` link. The system prompt tells each agent to start with the `using-agent-skills` skill.
 
 The skills are in `.agents/skills`, and `skills-lock.json` records their hashes. The `.claude/skills` links let agents that work on this repo use them too. To update the skills, run this command and commit the changes:
 

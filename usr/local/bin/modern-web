@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run the pinned Modern Web Guidance CLI with no usage data. The variable is
+# set here and not in the image, because Claude Code reads it too.
+set -euo pipefail
+
+export DISABLE_TELEMETRY=1
+exec modern-web-guidance "$@"
