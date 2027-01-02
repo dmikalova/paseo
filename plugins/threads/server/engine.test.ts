@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { threadSettings } from "../shared/contracts.ts";
 import { nest } from "../shared/nest.ts";
 import { Engine, finalText, type EngineOptions } from "./engine.ts";
+import type { RunResult } from "./exec.ts";
 import type { LandStep, RepoState } from "./repos.ts";
 import { fixVerdict, mayClose, threadPrompt } from "./prompts.ts";
 import { addUsage, Store } from "./state.ts";
@@ -53,6 +54,8 @@ function setup(profiles = PROFILES) {
     landed: [] as string[],
     landProblem: null as string | null,
     weakened: [] as string[],
+    check: { code: 1, output: "not yet" } as RunResult,
+    checks: [] as string[],
   };
   const good: LandStep = { kind: "ok", sha: "abcdef1234567890" };
   let workspaces = 0;
@@ -157,6 +160,10 @@ function setup(profiles = PROFILES) {
     },
     settings: async () => threadSettings.schema.parse(world.settings),
     merge: "push",
+    run: async (_command: string, args: string[], { cwd }: { cwd: string }) => {
+      world.checks.push(`${cwd}: ${args[1]}`);
+      return world.check;
+    },
   } as unknown as EngineOptions;
   const engine = new Engine(options);
   const finish = async (agentId: string, text: string) => {
@@ -854,4 +861,96 @@ test("no clear repair verdict means a review", () => {
   assert.equal(fixVerdict("ok\n**FIX: DONE**"), "DONE");
   assert.equal(fixVerdict("FIX: DONE\nFIX: ASK (which?)"), "ASK");
   assert.equal(fixVerdict("all good"), "REVIEW");
+});
+
+const MINUTE = 60_000;
+const ci = { reason: "CI of alpha", command: "check", everySeconds: 60, deadlineMinutes: 30 };
+
+test("a wait checks at its interval, and its result arrives once", async () => {
+  const { engine, agents, world, options } = setup();
+  const { agentId } = await engine.open({ request: "x", role: "item" });
+  assert.match(await engine.waitFor(agentId, ci), /End your turn now[\s\S]*not yet/);
+  assert.deepEqual(
+    engine.list()[0].waits.map(({ reason }) => reason),
+    ["CI of alpha"],
+  );
+  const start = Date.now();
+  await engine.waits.tick(start + 30_000);
+  assert.deepEqual(world.checks, ["/threads/x: check"]);
+  await engine.waits.tick(start + 2 * MINUTE);
+  assert.equal(world.checks.length, 2);
+  assert.deepEqual(agents.get(agentId)!.sent, []);
+
+  world.check = { code: 0, output: "completed failure" };
+  await engine.waits.tick(start + 4 * MINUTE);
+  await engine.waits.tick(start + 6 * MINUTE);
+  const { sent } = agents.get(agentId)!;
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /check passed: CI of alpha[\s\S]*completed failure/);
+  assert.deepEqual(options.store.state.waits, {});
+});
+
+test("a check that passes at once does not wait, and a broken one fails", async () => {
+  const { engine, world, options } = setup();
+  const { agentId } = await engine.open({ request: "x", role: "item" });
+  world.check = { code: 0, output: "done" };
+  assert.match(await engine.waitFor(agentId, ci), /no wait[\s\S]*done/);
+  world.check = { code: 127, output: "gh: command not found" };
+  await assert.rejects(engine.waitFor(agentId, ci), /does not work[\s\S]*not found/);
+  world.check = { code: 2, output: "bash: -c: line 1: syntax error" };
+  await assert.rejects(engine.waitFor(agentId, ci), /does not work/);
+  assert.deepEqual(options.store.state.waits, {});
+  world.check = { code: 2, output: "grep: a.log: No such file or directory" };
+  assert.match(await engine.waitFor(agentId, ci), /End your turn/);
+});
+
+test("a wait continues after a restart, and a deadline in the past gets one more check", async () => {
+  const { engine, agents, world, options, file } = setup();
+  const { agentId } = await engine.open({ request: "x", role: "item" });
+  await engine.waitFor(agentId, ci);
+  await engine.waitFor(agentId, { ...ci, reason: "the deploy", deadlineMinutes: 600 });
+  const restarted = new Engine({ ...options, store: new Store(file) });
+  await restarted.waits.tick(Date.now() + 60 * MINUTE);
+  assert.equal(world.checks.length, 4);
+  const { sent } = agents.get(agentId)!;
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /deadline[\s\S]*exit code 1: CI of alpha[\s\S]*not yet/);
+  assert.deepEqual(
+    restarted.list()[0].waits.map(({ reason }) => reason),
+    ["the deploy"],
+  );
+});
+
+test("a wait result that fails to arrive goes again with the same id", async () => {
+  const { engine, agents, world, options, file } = setup();
+  const { agentId } = await engine.open({ request: "x", role: "item" });
+  await engine.waitFor(agentId, ci);
+  Object.assign(world, { sendFails: true, check: { code: 0, output: "done" } });
+  await engine.waits.tick(Date.now() + 2 * MINUTE);
+  const [{ id }] = Object.values(new Store(file).state.waits);
+  world.sendFails = false;
+  options.store.state.paused[agentId] = new Date(Date.now() + MINUTE).toISOString();
+  await engine.waits.tick();
+  assert.equal(agents.get(agentId)!.sent.length, 0);
+  delete options.store.state.paused[agentId];
+  await engine.waits.tick();
+  assert.deepEqual(agents.get(agentId)!.messageIds, [`wait-${id}`]);
+  assert.equal(world.checks.length, 2);
+});
+
+test("a wait keeps the thread open until it ends or the thread cancels it", async () => {
+  const { engine, options } = setup();
+  const { agentId } = await engine.open({ request: "x", role: "item" });
+  const other = await engine.open({ request: "y", role: "item" });
+  await engine.waitFor(agentId, ci);
+  const [{ id }] = Object.values(options.store.state.waits);
+  assert.match(await engine.close(agentId, "done"), new RegExp(`Wait ${id} runs: CI of alpha`));
+  assert.throws(() => engine.waits.cancel(other.agentId, id), /no wait/);
+  assert.throws(() => engine.waits.cancel(agentId, "nope"), /CI of alpha/);
+  engine.waits.cancel(agentId, id);
+  assert.match(await engine.close(agentId, "done"), /close check/);
+  for (let n = 0; n < 5; n += 1) await engine.waitFor(other.agentId, ci);
+  await assert.rejects(engine.waitFor(other.agentId, ci), /already has 5 waits/);
+  options.store.forget(other.agentId);
+  assert.deepEqual(options.store.state.waits, {});
 });

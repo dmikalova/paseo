@@ -36,7 +36,7 @@ function dotColor(status: ThreadStatus, theme: Theme): string {
   const dots = DOTS[theme.appearance ?? "dark"];
   if (status === "needs you") return dots.warning;
   if (status === "failed") return dots.danger;
-  return status === "paused" ? theme.colors.foregroundMuted : dots.running;
+  return status === "paused" || status === "waiting" ? theme.colors.foregroundMuted : dots.running;
 }
 
 /** The dot colors are too light for small text, so text uses the status colors. */
@@ -47,7 +47,7 @@ export function statusTextColor(status: ThreadStatus, theme: Theme): string {
 
 /** The background and the border of a card in the color of its status. */
 export function statusCard(status: ThreadStatus | undefined, theme: Theme) {
-  if (!status || status === "paused") return {};
+  if (!status || status === "paused" || status === "waiting") return {};
   const color = dotColor(status, theme);
   return {
     backgroundColor: `${color}${DOTS[theme.appearance ?? "dark"].tint}`,

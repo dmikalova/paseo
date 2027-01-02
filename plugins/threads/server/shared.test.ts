@@ -41,13 +41,16 @@ test("the message shows each answer with its question", () => {
 });
 
 test("the status of a thread comes from its agent, helpers and questions", () => {
-  const thread = { closing: false, pausedUntil: null, round: null, helpers: [] };
+  const thread = { closing: false, pausedUntil: null, round: null, helpers: [], waits: [] };
   const agent = { status: "idle", backgroundWork: { count: 0 }, pendingPermissions: [] };
   const running = { ...agent, status: "running" };
   assert.equal(threadStatus(thread, agent), "idle");
   assert.equal(threadStatus(thread, running), "working");
   assert.equal(threadStatus(thread, { ...agent, backgroundWork: { count: 1 } }), "waiting");
   assert.equal(threadStatus(thread, { ...running, backgroundWork: { count: 1 } }), "working");
+  const waits = [{ reason: "CI", deadline: "soon" }];
+  assert.equal(threadStatus({ ...thread, waits }, agent), "waiting");
+  assert.equal(threadStatus({ ...thread, waits }, running), "working");
   const heartbeat = { count: 1, runningCount: 0 };
   assert.equal(threadStatus(thread, { ...agent, backgroundWork: heartbeat }), "idle");
   assert.equal(threadStatus(thread, { ...running, pendingPermissions: [{}] }), "needs you");
@@ -60,7 +63,7 @@ test("the status of a thread comes from its agent, helpers and questions", () =>
 });
 
 test("a failed turn shows as failed, unless the thread waits for a limit", () => {
-  const thread = { closing: false, pausedUntil: null, round: null, helpers: [] };
+  const thread = { closing: false, pausedUntil: null, round: null, helpers: [], waits: [] };
   const agent = { status: "error", backgroundWork: { count: 0 }, pendingPermissions: [] };
   assert.equal(threadStatus(thread, agent), "failed");
   assert.equal(threadStatus({ ...thread, pausedUntil: "soon" }, agent), "paused");

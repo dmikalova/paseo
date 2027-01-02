@@ -160,6 +160,7 @@ function details(thread: ThreadView): string {
   if (thread.item) parts.push(thread.item);
   if (thread.repos.length > 0) parts.push(thread.repos.join(", "));
   if (thread.helpers.length > 0) parts.push(`helpers: ${thread.helpers.length}`);
+  for (const { reason } of thread.waits) parts.push(`waits for ${reason}`);
   if (thread.pausedUntil) {
     const until = new Date(thread.pausedUntil).toLocaleString([], {
       weekday: "short",

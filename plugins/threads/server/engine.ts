@@ -10,6 +10,7 @@ import type {
   ThreadView,
   Work,
 } from "../shared/contracts.ts";
+import { run as defaultRun, type Runner } from "./exec.ts";
 import { limitResume } from "./limits.ts";
 import * as prompts from "./prompts.ts";
 import type { RepoState, Repos } from "./repos.ts";
@@ -22,6 +23,7 @@ import {
   type Thread,
 } from "./state.ts";
 import type { Tracker } from "./tracker.ts";
+import { Waits, type WaitInput } from "./waits.ts";
 
 type Paseo = PluginServerContext["paseo"];
 type Notify = PluginServerContext["notifications"]["send"];
@@ -46,6 +48,7 @@ export interface EngineOptions {
   tracker: Tracker;
   settings: () => Promise<ThreadSettings>;
   merge: prompts.MergePolicy;
+  run?: Runner;
 }
 
 export interface OpenThread {
@@ -67,6 +70,7 @@ const MOVES = 5;
 
 /** Opens, helps, pauses and closes the threads. */
 export class Engine {
+  readonly waits: Waits;
   private readonly o: EngineOptions;
   private readonly chains = new Map<string, Promise<unknown>>();
   private readonly starting = new Set<string>();
@@ -74,6 +78,15 @@ export class Engine {
 
   constructor(options: EngineOptions) {
     this.o = options;
+    const { store, repos, paseo, run = defaultRun } = options;
+    this.waits = new Waits({
+      store,
+      run,
+      folder: (agentId) => repos.folder(this.thread(agentId).slug),
+      send: async (agentId, text, messageId) => {
+        await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue", messageId });
+      },
+    });
   }
 
   thread(agentId: string): Thread {
@@ -199,6 +212,7 @@ export class Engine {
       helpers: store
         .helpers(thread.agentId)
         .map(({ title, kind, state }) => ({ title, kind, state })),
+      waits: this.waits.of(thread.agentId).map(({ reason, deadline }) => ({ reason, deadline })),
       pausedUntil: store.state.paused[thread.agentId] ?? null,
       closing: thread.closing !== null,
       costUsd: store.usage(thread.agentId).reduce((sum, usage) => sum + usage.costUsd, 0),
@@ -285,6 +299,13 @@ export class Engine {
     }).catch((error) => console.error("[threads] answers wait:", message(error)));
   }
 
+  /** Waits for an event outside the thread. Its result comes later as a message. */
+  async waitFor(agentId: string, input: WaitInput): Promise<string> {
+    if (this.thread(agentId).closing)
+      throw new Error("The close check runs. Wait for its result before you start a wait");
+    return this.waits.start(agentId, input);
+  }
+
   // ---- Close ----------------------------------------------------------------
 
   /** Checks the repos, and then starts the check for work that is left. */
@@ -312,6 +333,7 @@ export class Engine {
           .helpers(agentId)
           .filter((helper) => helper.state !== "idle")
           .map((helper) => `Helper "${helper.title}" is ${helper.state}`),
+        ...this.waits.of(agentId).map(({ id, reason }) => `Wait ${id} runs: ${reason}`),
         ...this.landings(agentId).map(({ repo }) => `The landing of ${repo} runs`),
         ...states.flatMap(({ repo, problems }) => problems.map((text) => `${repo}: ${text}`)),
       ];

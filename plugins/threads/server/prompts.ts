@@ -61,8 +61,9 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 - Your own agent and task tools are off in a thread, because their work is lost at a restart and you cannot see it. If a skill tells you to use a subagent, use \`run_helper\`.
 - When the user asks how the work goes, look with \`list_helpers\` and in the worktrees. Do not guess.
 - After you start a helper, do other work or end your turn. Its result comes to you as a message. Do not poll.
+- To wait for something outside this thread, such as CI, a deploy, a scheduled job or a log line, call \`wait_for\` and end your turn. Do not wait with a loop, \`sleep\` or \`gh run watch\`: a restart ends it, and it holds back the updates of Paseo. A build or a test that you run yourself can stay in the background.
 ${merge === "push" || role === "parent" ? "" : "- A review by a person can take days. End your turn while you wait.\n"}${MERGE[merge]}
-- After the merge, watch CI and the deploy to the end. Then prove that the change works in the live system. A green pipeline is not enough.
+- After the merge, follow CI and the deploy to the end with \`wait_for\`. Then prove that the change works in the live system. A green pipeline is not enough.
 - The pipelines deploy. Do not deploy by hand, unless the user tells you to fix something that way.
 
 ## Ask first

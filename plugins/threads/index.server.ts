@@ -19,6 +19,7 @@ import {
 } from "./shared/contracts.ts";
 
 const TICK_MS = 60_000;
+const WAIT_TICK_MS = 10_000;
 
 // An unknown value gets the policy that lets a person decide.
 const merge: MergePolicy = process.env.PASEO_THREADS_MERGE === "push" ? "push" : "pull_request";
@@ -111,5 +112,9 @@ export default function contribute(server: PluginServerContext) {
   });
 
   const timer = setInterval(() => engine.tick().catch(report("tick")), TICK_MS);
-  return () => clearInterval(timer);
+  const waits = setInterval(() => engine.waits.tick().catch(report("wait")), WAIT_TICK_MS);
+  return () => {
+    clearInterval(timer);
+    clearInterval(waits);
+  };
 }

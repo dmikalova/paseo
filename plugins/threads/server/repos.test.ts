@@ -317,6 +317,7 @@ test("the guard blocks the push of a worktree that an older version made", async
   assert.throws(() => git(path, "push", "origin", "HEAD:main"), /use-the-land-tool/);
   const file = join(repos.folder("t"), ".claude", "settings.json");
   assert.match(readFileSync(file, "utf8"), /Bash\(git push:\*\)[\s\S]*Bash\(gh repo sync:\*\)/);
+  assert.match(readFileSync(file, "utf8"), /"PreToolUse".*"paseo-no-polling"/);
 });
 
 test("a new worktree gets the hooks if the repo has them", async () => {

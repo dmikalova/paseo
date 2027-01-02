@@ -89,6 +89,8 @@ const threadView = z.object({
   lastUserAt: z.string(),
   repos: z.array(z.string()),
   helpers: z.array(z.object({ title: z.string(), kind: z.string(), state: z.string() })),
+  // The events that the thread waits for.
+  waits: z.array(z.object({ reason: z.string(), deadline: z.string() })),
   pausedUntil: z.string().nullable(),
   closing: z.boolean(),
   costUsd: z.number(),

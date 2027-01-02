@@ -117,13 +117,13 @@ The sidebar shows the open threads under the **Threads** row. A child thread is 
 | State | Meaning |
 | --- | --- |
 | `working` | The agent or a helper runs. |
-| `waiting` | The turn of the thread ended, and a background command or a child thread runs. The ring does not turn. A long build and a wait for a scheduled job both show this state. |
+| `waiting` | The turn of the thread ended, and it waits for an event, a background command or a child thread. The mark is gray. The ring does not turn. A long build and a wait for a scheduled job both show this state. |
 | `needs you` | The thread has a question or a permission request, or its turn ended and nothing runs for it. |
 | `failed` | The last turn stopped with an error. |
 | `closing` | The close check runs. |
 | `paused` | The thread waits for the reset of a usage limit. |
 
-The marks are the same as for a workspace in Paseo. Amber needs you, red failed, and purple works. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
+The marks are the same as for a workspace in Paseo. Amber needs you, red failed, purple works, and gray waits. The plugin changes the blue of Paseo to purple, in the web and desktop apps (`plugins/threads/client/page.ts`). A thread that needs you has an exclamation mark until you open it, and then a dot. The **Threads** screen gives each card the color of its status. In both places, the thread that you wrote to last comes first, together with its parent and children.
 
 The arrow on the **Threads** row hides or shows the list. The device keeps your choice. If you made no choice, the list is open while it has 8 threads or less. To turn the list off, use the **Threads in the sidebar** switch in Plugins → **Threads**.
 
@@ -153,6 +153,7 @@ If you add a skill to the image, add its name to a group in `plugins/threads/sha
 | --- | --- |
 | `add_repo` | Makes a git worktree of a repo in the folder of the thread, on the branch `thread/<slug>`. |
 | `run_helper` | Starts a background agent: `worker`, `build`, `review`, `check` or `research`. Its report comes back as a message. A `research` helper reads pages with `curl`, because `agy` has a web search but no tool that reads a URL. |
+| `wait_for`, `cancel_wait` | Wait for an event outside the thread. See below. |
 | `land` | Pushes the commits of a repo after a rebase and the full pre-commit hook. The result comes back as a message. |
 | `list_helpers`, `tell_helper`, `stop_helper` | Show the helpers of the thread, send a worker its next message, and end a helper. |
 | `name_thread` | Sets the short title of the thread. |
@@ -168,6 +169,17 @@ A `worker` does one part of the work in one repo. It commits, but it does not pu
 Claude Code has its own tools for subagents. The plugin turns them off in the folder of each thread, in `.claude/settings.json`. Paseo does not see such a subagent, a restart ends it, and the report of a helper that it starts goes to the thread and not to the subagent.
 
 One local helper runs at a time on the instance, because the model server answers one request at a time. The other local helpers wait in a queue.
+
+### Wait for an event
+
+`wait_for` waits for something outside the thread, such as CI, a deploy, a scheduled job or a log line. The agent gives a reason, a check command, an interval and a deadline. Then it ends its turn.
+
+- The plugin runs the check every 60 seconds, or at the interval of the agent. The wait uses no tokens.
+- Exit code 0 means that the event happened. The output goes to the thread as a message. At the deadline, the thread gets the last output.
+- The plugin keeps the waits in `threads.json`, so they continue after a restart. The agent is idle while it waits, so a wait does not hold back an update of the image.
+- The **Threads** screen shows the reason. An open wait keeps the thread open.
+
+The `paseo-no-polling` hook refuses `gh run watch`, a loop with a `sleep` of 1 minute or more, and any `sleep` of 5 minutes or more. It tells the agent to use `wait_for`. The plugin adds the hook in the folder of each thread, for Claude Code only. A helper that starts in a worktree does not get the hook.
 
 ### Land a repo
 

@@ -96,6 +96,19 @@ export interface Round {
   answer: string | null;
 }
 
+/** An event that a thread waits for. */
+export interface Wait {
+  id: string;
+  thread: string;
+  reason: string;
+  // The event happened when this shell command exits 0.
+  command: string;
+  everySeconds: number;
+  deadline: string;
+  // Saved before the delivery, so a restart sends the same message again.
+  outcome: string | null;
+}
+
 export interface State {
   threads: Record<string, Thread>;
   helpers: Record<string, Helper>;
@@ -105,6 +118,7 @@ export interface State {
   // The open round of each thread.
   rounds: Record<string, Round>;
   landings: Record<string, Landing>;
+  waits: Record<string, Wait>;
 }
 
 /** The records of the open threads. They survive a restart of the daemon. */
@@ -122,6 +136,7 @@ export class Store {
       usage: {},
       rounds: {},
       landings: {},
+      waits: {},
     };
     try {
       this.state = { ...empty, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
@@ -169,6 +184,8 @@ export class Store {
     }
     for (const [key, landing] of Object.entries(this.state.landings))
       if (landing.thread === agentId) delete this.state.landings[key];
+    for (const [id, wait] of Object.entries(this.state.waits))
+      if (wait.thread === agentId) delete this.state.waits[id];
     for (const [id, usage] of Object.entries(this.state.usage))
       if (usage.thread === agentId) delete this.state.usage[id];
     this.save();

@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+// A PreToolUse hook of Claude Code for the threads. It refuses a shell command
+// that waits a long time, because a restart ends the command and the wait.
+import { readFileSync } from "node:fs";
+
+const LOOP_SECONDS = 60;
+const SLEEP_SECONDS = 300;
+const UNITS = { s: 1, m: 60, h: 3600, d: 86_400 };
+
+const { tool_input: input } = JSON.parse(readFileSync(0, "utf8"));
+// A here-document is often a file that the agent writes, not a command.
+const command = String(input?.command ?? "").replace(
+  /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|$)/g,
+  "",
+);
+
+const start = String.raw`(?:^|[;&|(\n'"]|\bdo\b|\bthen\b)\s*`;
+const longest = Math.max(
+  0,
+  ...[...command.matchAll(new RegExp(`${start}sleep\\s+(\\d+(?:\\.\\d+)?)([smhd]?)`, "g"))].map(
+    ([, amount, unit]) => Number(amount) * UNITS[unit || "s"],
+  ),
+);
+const loops = new RegExp(`${start}(?:until|while|for)\\b[\\s\\S]*\\bdo\\b`).test(command);
+const watches = new RegExp(`${start}gh\\s+(?:run\\s+watch|pr\\s+checks\\b[^;&|\\n]*--watch)`).test(
+  command,
+);
+
+if (watches || longest >= SLEEP_SECONDS || (loops && longest >= LOOP_SECONDS)) {
+  console.log(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          "Do not wait in a shell command: a restart of Paseo ends it, and it holds back the updates. Call the `wait_for` tool with a check that exits 0 when the event happened, and end your turn. If you do not have that tool, end with a report that says what to wait for.",
+      },
+    }),
+  );
+}

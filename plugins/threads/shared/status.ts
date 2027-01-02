@@ -10,7 +10,7 @@ interface AgentState {
 
 /** What a thread does now, without its children. */
 export function threadStatus(
-  thread: Pick<ThreadView, "closing" | "pausedUntil" | "round" | "helpers">,
+  thread: Pick<ThreadView, "closing" | "pausedUntil" | "round" | "helpers" | "waits">,
   agent: AgentState,
 ): ThreadStatus | "idle" {
   if (thread.round || agent.pendingPermissions.length > 0) return "needs you";
@@ -24,7 +24,7 @@ export function threadStatus(
   if (active) return "working";
   // Paseo leaves the heartbeats of an agent out of the running count.
   const { count, runningCount = count } = agent.backgroundWork;
-  return runningCount > 0 ? "waiting" : "idle";
+  return runningCount > 0 || thread.waits.length > 0 ? "waiting" : "idle";
 }
 
 /** An idle thread waits for a child that is not idle itself, or else for the user. */

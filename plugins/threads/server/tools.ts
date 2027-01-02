@@ -119,6 +119,52 @@ export function threadTools(
       execute: async ({ repo }, { agent }) => ({ text: await engine.land(agent.id, repo) }),
     }),
     defineAgentTool({
+      name: "wait_for",
+      title: "Wait for an event",
+      description:
+        "Wait for something outside this thread: CI, a deploy, a scheduled job, a log line or a review. Paseo runs your check command on a schedule and sends you its output as a message when it exits 0, or at the deadline. It uses no tokens while it waits, and it survives a restart. It runs the check one time now: if that passes, it returns the output and does not wait. End your turn after the call. A thread can have up to 5 waits.",
+      input: z.object({
+        reason: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .describe('What you wait for, for the user, such as "the tidy run of 04:00 UTC"'),
+        command: z
+          .string()
+          .trim()
+          .min(1)
+          .describe(
+            "A bash command that only reads. It must end in less than 60 seconds. Exit 0 means that the event happened, also if its result is bad. Any other code means not yet. Print what you need to continue. It starts in the folder of this thread. For CI: gh run view ID -R owner/repo --json status,conclusion --jq '.status + \" \" + .conclusion' | grep ^completed",
+          ),
+        every_seconds: z.number().int().min(30).max(3600).default(60),
+        deadline_minutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(20_160)
+          .describe("When to stop and tell you. Use the expected time and a margin"),
+      }),
+      execute: async ({ reason, command, every_seconds, deadline_minutes }, { agent }) => ({
+        text: await engine.waitFor(agent.id, {
+          reason,
+          command,
+          everySeconds: every_seconds,
+          deadlineMinutes: deadline_minutes,
+        }),
+      }),
+    }),
+    defineAgentTool({
+      name: "cancel_wait",
+      title: "Cancel a wait",
+      description: "End a wait of this thread. It sends no message.",
+      input: z.object({ id: z.string().describe("The ID that wait_for returned") }),
+      async execute({ id }, { agent }) {
+        engine.waits.cancel(agent.id, id);
+        return { text: "Canceled." };
+      },
+    }),
+    defineAgentTool({
       name: "run_helper",
       title: "Run a helper",
       description:

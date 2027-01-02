@@ -25,6 +25,11 @@ const DENY_PUSH = [
   "Bash(gh api *contents*DELETE*)",
   "Bash(gh api *createCommitOnBranch*)",
 ];
+// Claude Code continues if the command is missing, such as outside the image.
+const NO_POLLING = {
+  matcher: "Bash",
+  hooks: [{ type: "command", command: "paseo-no-polling", timeout: 10 }],
+};
 // A repair that touches one of these can make a check weaker.
 const CHECK_FILE =
   /_test\.|\.(?:test|spec)\.|(?:^|\/)(?:testdata|__tests__|tests?|magefiles|\.github)\/|golangci|lefthook|mklv\.config|eslint|oxlint|oxfmt|vite\.config|vitest|tsconfig|gitleaks|commitlint|markdownlint|ruleguard/i;
@@ -101,7 +106,10 @@ export class Repos {
     await mkdir(dir, { recursive: true });
     const subagents = ["Agent", "Task", "Workflow", "SendMessage", "ListAgents"];
     const deny = [...subagents, "AskUserQuestion", ...DENY_PUSH];
-    await writeFile(join(dir, "settings.json"), JSON.stringify({ permissions: { deny } }));
+    await writeFile(
+      join(dir, "settings.json"),
+      JSON.stringify({ permissions: { deny }, hooks: { PreToolUse: [NO_POLLING] } }),
+    );
     // A worktree from an older version of the plugin can still push.
     for (const repo of this.of(slug))
       await this.exclusive(repo, () => this.blockPush(join(this.folder(slug), repo)));
