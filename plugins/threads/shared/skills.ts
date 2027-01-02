@@ -11,7 +11,7 @@ export interface Section {
 
 // The skills of the image, in the order of a piece of work.
 const GROUPS: [title: string, names: string[]][] = [
-  ["Understand", ["interview-me", "grilling", "idea-refine", "spec-driven-development"]],
+  ["Understand", ["interview-me", "idea-refine", "spec-driven-development"]],
   ["Plan", ["planning-and-task-breakdown", "context-engineering", "constraint-driven-development"]],
   [
     "Build",

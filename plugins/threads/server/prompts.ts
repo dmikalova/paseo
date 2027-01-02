@@ -41,7 +41,7 @@ Call \`name_thread\` first, with a title of 2 to 5 words. The user has many thre
 
 Say in one or two sentences what you understood. Then decide:
 - A directive is clear and complete. Start the work.
-- An idea is a reminder or is vague. Most backlog tasks are ideas. Use the \`grilling\` skill: ask the user a ${cards ? "round of questions with \`ask_user\`" : "numbered round of questions"}, each with your recommended answer, and wait. Find facts yourself. Ask only for decisions.
+- An idea is a reminder or is vague. Most backlog tasks are ideas. Use the \`interview-me\` skill: ask the user one question at a time${cards ? " with \`ask_user\`" : ""}, with your best guess as the recommended answer, and wait. Find facts yourself. Ask only for decisions. When the user confirms what you understood, continue with the work: in a thread, the skill does not end your turn.
 ${cards ? CARDS : ""}
 Then size the work. Continue without a sign-off if it is small. Get a sign-off on a short plan if the work is large, is risky across repos, costs a lot, or is on the ask-first list.
 

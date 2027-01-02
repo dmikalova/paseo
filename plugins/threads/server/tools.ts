@@ -14,7 +14,7 @@ export function threadTools(
     name: "ask_user",
     title: "Ask the user",
     description:
-      "Ask the user a round of questions on a card, each with your recommended answer. It returns at once: end your turn after it. The answers come as the next message of the user. If the user writes in the chat instead, the card goes away. A new round replaces an open one, so put all the questions in one call.",
+      "Ask the user a round of questions on a card, each with your recommended answer. It returns at once: end your turn after it. The answers come as the next message of the user. If the user writes in the chat instead, the card goes away. A round can be one question. A new round replaces an open one, so put all the questions of a round in one call.",
     input: z.object({ questions: z.array(questionSchema).min(1).max(12) }),
     execute: async ({ questions }, { agent }) => ({ text: await engine.ask(agent.id, questions) }),
   });

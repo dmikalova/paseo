@@ -360,7 +360,7 @@ clone_repos() {
 # Links each skill of the image into the user skills folder of each agent:
 # ~/.agents (agy and others), ~/.claude and ~/.gemini/config (agy). It removes
 # links to image skills that no longer exist, and keeps the skills that the
-# user adds. The skills cite ../../references, so each folder also gets a link
+# user adds. A skill can cite ../../references, so each folder also gets a link
 # to the references.
 setup_skills() {
   local src=/usr/share/paseo/agents dir entry skill name
