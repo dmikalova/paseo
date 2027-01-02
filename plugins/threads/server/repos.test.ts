@@ -14,8 +14,13 @@ import { test } from "node:test";
 import { run, type Runner, type RunResult } from "./exec.ts";
 import { Repos } from "./repos.ts";
 
+// The identity comes from the config of each test repo, not from the environment of the developer.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(name)),
+);
+
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe", env }).trim();
 }
 
 function identity(dir: string, email = "thread@example.com"): void {

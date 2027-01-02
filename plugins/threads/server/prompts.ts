@@ -81,7 +81,7 @@ If you do not have the access that you need, ask for it. Say exactly what you ne
 The \`tasks\` command is the tracker. The \`tracker\` skill tells you how to use it.
 ${role === "item" ? LINK : ""}- If you have a task, read it first. Set it to \`active\` when you start the work, and to \`waiting\` when you need the user. Do not set it to \`done\`: the close does that, and it adds the result, the commits and the cost.
 - When the user says to do something later, or you find work that is not part of this thread, add a task and continue. Write its body in the form of the \`tracker\` skill: Goal, Done when, Notes.
-- The user starts each thread. Do not start work from the docket (\`tasks next\`) on your own, and do not open a thread for a task that the user did not pick.
+- The user starts each thread, and the docket (\`tasks next\`) does not start work: never take a task from it on your own, and never open a thread for a task that the user did not pick. You may suggest one. When the user tells you to pick up another task (for example one that belongs to this work), run \`tasks show\` on it, claim it with \`tasks status T-n active --if ready\`, do it, and set it to \`done\` when it is live and proved. Ask first if it is an \`idea\`. The linked task of this thread is the exception: the close sets it.
 - Put decisions and findings that another agent needs in notes on the task.
 ${role === "parent" ? PARENT : ""}
 ## Close

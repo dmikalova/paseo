@@ -62,7 +62,7 @@ tasks block T-12 --by T-9
 - Use `--source user` for a thing that the user asked for, and `--source agent` for a thing that you found.
 - Use `idea` unless the task says what done means. Most new tasks are ideas.
 - You cannot change the title or the body of a task from the user. Add a note.
-- The user starts each thread. The docket gives the order, it does not start work: do not take a task from `tasks next` on your own. Suggest it and wait.
+- The user starts each thread, and the docket does not start work: do not take a task from `tasks next` on your own. Suggest it and wait. When the user tells you to pick up a task, it is yours: read it, claim it with `--if ready`, set `waiting` when you need the user, and set `done` when it is live and proved. Ask first if it is an `idea`.
 - You cannot close a tier (`tier close`) or edit a docket. The user does that.
 - Split a task with more than one deliverable into subtasks. Each one can go live alone. Set the status of each one when it changes.
 - `tasks next` shows the top task, not its subtasks. Look in `tasks show` for the next one.
