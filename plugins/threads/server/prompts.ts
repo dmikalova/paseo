@@ -65,7 +65,7 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 ${merge === "push" || role === "parent" ? "" : "- A review by a person can take days. End your turn while you wait.\n"}${MERGE[merge]}
 - ${merge === "push" ? "\`land\` follows CI and the live check for you" : "After the merge, follow CI and the deploy to the end with \`wait_for\`"}. Then prove that the change works in the live system. A green pipeline is not enough.
 - If a test fails and then passes on the same code, it is flaky. Do not run it again and go on. Find the cause and repair it in this thread. If the repair is large, add a task with the name of the test and its output, and tell the user. Never skip the test, and never add a retry.
-- When you change how a page looks, call \`screenshots\` before and after the change, and show the user the pictures.
+- When you change how a page looks, call \`screenshots\` before and after the change, and show the user the pictures. After a deploy of a site, call it with the stage \`check\` on the live pages. For a page that needs a login, give it the test sign-in of a local server. If the repo has none, say so in your report and name the pages that nobody checked.
 - The pipelines deploy. Do not deploy by hand, unless the user tells you to fix something that way.
 
 ## Ask first

@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { Browser, type Device, type Shot } from "./browser.ts";
 
 export interface ShotsInput {
-  stage: "before" | "after";
+  stage: "check" | "before" | "after";
+  // A page that sets the session of a test user, such as /dev/sign-in of a local server.
+  signIn?: string;
   urls: string[];
   dark: boolean;
   fullPage: boolean;
@@ -31,25 +33,32 @@ export function pageKey(url: string, dark: boolean): string {
 /** Takes pictures of pages. The second stage puts them next to the first. */
 export async function takeShots(
   folder: string,
-  { stage, urls, dark, fullPage }: ShotsInput,
+  { stage, urls, dark, fullPage, signIn }: ShotsInput,
   open: () => Promise<Browser> = () => Browser.open(),
 ): Promise<string> {
   const dir = join(folder, DIR);
   await mkdir(dir, { recursive: true });
   const browser = await open();
   try {
+    // The pages share the cookies of this browser.
+    if (signIn) {
+      const { url, problems } = await browser.shoot(signIn, DEVICES[1], { dark, fullPage: false });
+      const refused = problems.find((problem) => problem.includes(`GET ${signIn}: HTTP`));
+      if (refused) throw new Error(`The sign-in failed. ${refused}, at ${url}`);
+    }
     const jobs = urls.flatMap((url) => DEVICES.map((device) => ({ url, device })));
     const done = await Promise.allSettled(
       jobs.map(async ({ url, device }) => {
         const shot = await browser.shoot(url, device, { dark, fullPage });
         const key = `${pageKey(url, dark)}-${device.name}`;
         const before = join(dir, `${key}-before.png`);
+        if (stage === "check") return `- ${describe(url, device, shot)}`;
         if (stage === "before") {
           await writeFile(before, shot.png);
-          return `- ${describe(url, device, shot)}: saved`;
+          return `- ${describe(url, device, shot)}`;
         }
         const old = existsSync(before) ? await readFile(before) : null;
-        if (old?.equals(shot.png)) return `${describe(url, device, shot)}: no visible change`;
+        if (old?.equals(shot.png)) return `${describe(url, device, shot)}\nNo visible change.`;
         const sheet = await browser.draw(
           sheetHtml(old, shot.png, device),
           sheetWidth(old, device),
@@ -60,7 +69,7 @@ export async function takeShots(
         const name = `${key}-${hash}.png`;
         await writeFile(join(dir, name), sheet);
         const label = `${new URL(url).pathname}, ${device.name}${old ? "" : ", no picture from before"}`;
-        return `${describe(url, device, shot)}:\n![${label}](${DIR}/${name})`;
+        return `${describe(url, device, shot)}\n![${label}](${DIR}/${name})`;
       }),
     );
     const failed = done.every(({ status }) => status === "rejected");
@@ -70,8 +79,9 @@ export async function takeShots(
         : `- ${jobs[index].url}, ${jobs[index].device.name}: ${message(result.reason)}`,
     );
     if (failed) throw new Error(lines.join("\n"));
+    if (stage === "check") return lines.join("\n");
     return stage === "before"
-      ? `${lines.join("\n")}\n\nMake the change. Then call this tool with the stage "after" and the same paths.`
+      ? `${lines.join("\n")}\n\nThe pictures are saved. Make the change. Then call this tool with the stage "after" and the same paths.`
       : `Look at each picture with your file tool first. Then put the picture lines in your message to the user as they are. Left is before, right is after.\n\n${lines.join("\n\n")}`;
   } finally {
     await browser.close();
@@ -79,9 +89,13 @@ export async function takeShots(
 }
 
 // A redirect to a login page gives a good picture of the wrong page.
-function describe(url: string, device: Device, { url: final, title }: Shot): string {
+function describe(url: string, device: Device, { url: final, title, problems }: Shot): string {
   const moved = new URL(url).href === final ? "" : ` (redirected to ${final})`;
-  return `${url}${moved}, "${title}", ${device.name}`;
+  const state =
+    problems.length > 0
+      ? `:\n${problems.map((text) => `  - ${text}`).join("\n")}`
+      : ": no problems";
+  return `${url}${moved}, "${title}", ${device.name}${state}`;
 }
 
 const GAP = 16;

@@ -17,12 +17,15 @@ export interface Shot {
   // The page after all redirects, such as a login page.
   url: string;
   title: string;
+  // What is wrong with the page, such as a script error or a failed request.
+  problems: string[];
 }
 
 interface Reply {
   id?: number;
   sessionId?: string;
   method?: string;
+  params?: PageEvent;
   result?: Record<string, unknown>;
   error?: { message: string };
 }
@@ -45,7 +48,7 @@ export class Browser {
   private readonly socket: WebSocket;
   private readonly profile: string;
   private readonly calls = new Map<number, (reply: Reply) => void>();
-  private readonly loaded = new Map<string, () => void>();
+  private readonly listeners = new Map<string, (method: string, event: PageEvent) => void>();
   private last = 0;
   private turn: Promise<unknown> = Promise.resolve();
 
@@ -89,17 +92,30 @@ export class Browser {
     device: Device,
     { dark, fullPage }: { dark: boolean; fullPage: boolean },
   ): Promise<Shot> {
-    return this.page(device, dark, async (send, load) => {
+    return this.page(device, dark, async (send, listen) => {
+      const problems = new Problems();
+      const load = new Promise<void>((resolve) =>
+        listen((method, event) => {
+          if (method === "Page.loadEventFired") resolve();
+          problems.read(method, event);
+        }),
+      );
+      for (const domain of ["Network", "Runtime", "Log"]) await send(`${domain}.enable`);
       const opened = await send("Page.navigate", { url });
       if (opened.errorText) throw new Error(`${url} did not open: ${String(opened.errorText)}`);
-      await Promise.race([load, pause(LOAD_LIMIT_MS)]);
+      const late = pause(LOAD_LIMIT_MS).then(() => "late");
+      if ((await Promise.race([load, late])) === "late")
+        problems.add(`the page did not load in ${LOAD_LIMIT_MS / 1000} seconds`);
       await pause(SETTLE_MS);
       const read = await send("Runtime.evaluate", {
-        expression: "({ url: location.href, title: document.title })",
+        expression: `${READ_PAGE}(${device.width})`,
         returnByValue: true,
       });
-      const { value } = read.result as { value: { url: string; title: string } };
-      return { png: await this.capture(send, device, fullPage), ...value };
+      const { value } = read.result as { value: PageState };
+      const { url: final, title, wide } = value;
+      if (wide) problems.add(`the page is wider than the screen: ${wide}`);
+      const png = await this.capture(send, device, fullPage);
+      return { png, url: final, title, problems: problems.list() };
     });
   }
 
@@ -122,7 +138,10 @@ export class Browser {
   private async page<T>(
     device: Device,
     dark: boolean,
-    work: (send: Send, load: Promise<void>) => Promise<T>,
+    work: (
+      send: Send,
+      listen: (listener: (method: string, event: PageEvent) => void) => void,
+    ) => Promise<T>,
   ): Promise<T> {
     // A tab behind another one draws no frames, so each page has its own window.
     const { targetId } = await this.send("Target.createTarget", {
@@ -147,8 +166,9 @@ export class Browser {
       });
       // The blank page can still send its own load event before this point.
       await send("Page.enable");
-      const load = new Promise<void>((resolve) => this.loaded.set(session, resolve));
-      return await work(send, load).finally(() => this.loaded.delete(session));
+      return await work(send, (listener) => this.listeners.set(session, listener)).finally(() =>
+        this.listeners.delete(session),
+      );
     } finally {
       await this.send("Target.closeTarget", { targetId }).catch(() => {});
     }
@@ -188,12 +208,83 @@ export class Browser {
   }
 
   private receive(reply: Reply): void {
-    if (reply.method === "Page.loadEventFired") this.loaded.get(reply.sessionId ?? "")?.();
+    if (reply.method) this.listeners.get(reply.sessionId ?? "")?.(reply.method, reply.params ?? {});
     if (reply.id === undefined) return;
     this.calls.get(reply.id)?.(reply);
     this.calls.delete(reply.id);
   }
 }
+
+// The parts of the events of Chromium that show a problem.
+interface PageEvent {
+  requestId?: string;
+  type?: string;
+  canceled?: boolean;
+  errorText?: string;
+  request?: { url: string; method: string };
+  response?: { url: string; status: number };
+  exceptionDetails?: { text: string; exception?: { description?: string } };
+  args?: { value?: unknown; description?: string }[];
+  entry?: { source: string; level: string; text: string; url?: string };
+}
+
+const MAX_PROBLEMS = 10;
+
+/** Collects what goes wrong while a page loads. */
+export class Problems {
+  private readonly found = new Set<string>();
+  private readonly requests = new Map<string, string>();
+
+  add(text: string): void {
+    this.found.add(text.replace(/\s+/g, " ").trim().slice(0, 300));
+  }
+
+  read(method: string, event: PageEvent): void {
+    const { requestId = "", request, response, entry } = event;
+    if (method === "Network.requestWillBeSent" && request)
+      this.requests.set(requestId, `${request.method} ${request.url.slice(0, 200)}`);
+    // A browser asks for this file also if no page names it.
+    if (/\/favicon\.ico$/.test(this.requests.get(requestId) ?? entry?.url ?? "")) return;
+    if (method === "Network.responseReceived" && response && response.status >= 400)
+      this.add(`${this.requests.get(requestId) ?? response.url}: HTTP ${response.status}`);
+    if (method === "Network.loadingFailed" && !event.canceled)
+      this.add(`${this.requests.get(requestId) ?? "a request"}: ${event.errorText}`);
+    if (method === "Runtime.exceptionThrown" && event.exceptionDetails) {
+      const { text, exception } = event.exceptionDetails;
+      this.add(`script error: ${exception?.description ?? text}`);
+    }
+    if (method === "Runtime.consoleAPICalled" && event.type === "error")
+      this.add(
+        `console error: ${(event.args ?? []).map(({ value, description }) => String(value ?? description ?? "")).join(" ")}`,
+      );
+    // The network events above already have the failed requests.
+    if (method === "Log.entryAdded" && entry?.level === "error" && entry.source !== "network")
+      this.add(`${entry.source} error: ${entry.text}`);
+  }
+
+  list(): string[] {
+    const all = [...this.found];
+    const more = all.length - MAX_PROBLEMS;
+    return more > 0 ? [...all.slice(0, MAX_PROBLEMS), `${more} more`] : all;
+  }
+}
+
+interface PageState {
+  url: string;
+  title: string;
+  wide: string;
+}
+
+// This is text and not a function, because a compiler can add helpers that a page does not have.
+const READ_PAGE = `((width) => {
+  const over = document.documentElement.scrollWidth;
+  const names = [...document.querySelectorAll("body *")]
+    .filter((element) => element.getBoundingClientRect().right > width + 1)
+    .slice(0, 3)
+    .map((element) => [element.tagName.toLowerCase(), ...element.classList].join("."));
+  const wide = over > width + 1 ? over + " of " + width + " pixels, from " + (names.join(", ") || "a missing viewport tag") : "";
+  return { url: location.href, title: document.title, wide };
+})`;
 
 type Send = (method: string, params?: object) => Promise<Record<string, unknown>>;
 

@@ -209,7 +209,11 @@ Two parts block all other pushes:
 
 ### Screenshots
 
-`screenshots` opens the pages in the headless Chromium of the image, without a login. It matches the pages by their path, so the first pictures can come from the live site and the second from a local server. The pictures are in `screenshots/` in the thread folder, and the close removes them.
+`screenshots` opens the pages in the headless Chromium of the image. It reports HTTP errors, failed requests, script and console errors, and a page that is wider than the screen. The stage `check` gives only this report.
+
+The stages `before` and `after` also take pictures. It matches the pages by their path, so the first pictures can come from the live site and the second from a local server. The pictures are in `screenshots/` in the thread folder, and the close removes them.
+
+The browser is not signed in. For a private page, the thread gives the test sign-in of a local server, such as `/dev/sign-in` of keyforge-decks. The tool refuses a sign-in page that is not local.
 
 ### Close a thread
 

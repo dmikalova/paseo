@@ -142,25 +142,32 @@ export function threadTools(
     }),
     defineAgentTool({
       name: "screenshots",
-      title: "Compare screenshots",
+      title: "Check and show pages",
       description:
-        "Show the user how a page looked before and after a change, on a phone and on a desktop. Call it with the stage before, then change the page, and call it with the stage after. It returns pictures as Markdown, with both versions side by side, for your message to the user. It matches pages by their path, so before can be the live site and after a local server. It has no login: for a page that needs one, use a local server that has a test user.",
+        "Open pages on a phone and on a desktop. Each stage reports HTTP errors, failed requests, script and console errors, and a page that is wider than the screen. check: only the report, such as after a deploy. before and after: also show the user how a change looks. Call before, change the page, and call after. It returns Markdown pictures with both versions side by side, for your message to the user. It matches pages by their path, so before can be the live site and after a local server.",
       input: z.object({
-        stage: z.enum(["before", "after"]),
+        stage: z.enum(["check", "before", "after"]),
         urls: z
           .array(z.url({ protocol: /^https?$/ }))
           .min(1)
           .max(6),
+        sign_in: z
+          .url({ protocol: /^https?$/, hostname: /^(?:[a-z0-9-]+\.)*localhost$|^127\.0\.0\.1$/ })
+          .optional()
+          .describe(
+            "The page of a local server that signs a test user in, such as http://localhost:8080/dev/sign-in. It opens first, and the other pages keep its session",
+          ),
         dark: z.boolean().default(false).describe("Use the dark color scheme"),
         full_page: z
           .boolean()
           .default(false)
           .describe("Take the whole page, not only the first screen"),
       }),
-      execute: async ({ stage, urls, dark, full_page }, { agent }) => ({
+      execute: async ({ stage, urls, sign_in, dark, full_page }, { agent }) => ({
         text: await takeShots(repos.folder(engine.thread(agent.id).slug), {
           stage,
           urls,
+          signIn: sign_in,
           dark,
           fullPage: full_page,
         }),
