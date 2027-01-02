@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Browser, type Device, type Shot } from "./browser.ts";
+import { TMP } from "./repos.ts";
 
 export interface ShotsInput {
   stage: "check" | "before" | "after";
@@ -18,7 +19,7 @@ export const DEVICES: Device[] = [
   { name: "desktop", width: 1280, height: 800, scale: 1, mobile: false },
 ];
 
-const DIR = "screenshots";
+const DIR = `${TMP}/screenshots`;
 
 /** Names a page without its host, so a local server matches the live site. */
 export function pageKey(url: string, dark: boolean): string {

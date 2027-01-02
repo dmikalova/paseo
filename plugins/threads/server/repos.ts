@@ -6,6 +6,8 @@ import { mustRun, run as defaultRun, tail, type Runner } from "./exec.ts";
 import type { MergePolicy } from "./prompts.ts";
 
 const SETTINGS = ".claude";
+/** The folder for temporary files in a thread folder. Paseo cannot open a file in `/tmp`. */
+export const TMP = "tmp";
 const HOOK_LIMIT_MS = 30 * 60_000;
 const HOOK_CONFIG = /^\.?lefthook\.(?:ya?ml|jsonc?|toml)$/;
 // Git shows this name in the error of a push.
@@ -106,7 +108,7 @@ export class Repos {
 
   async makeFolder(slug: string): Promise<string> {
     const folder = this.folder(slug);
-    await mkdir(folder, { recursive: true });
+    await mkdir(join(folder, TMP), { recursive: true });
     await this.trust(folder);
     return folder;
   }
@@ -245,7 +247,7 @@ export class Repos {
     const folder = resolve(this.folder(slug));
     const inside = relative(resolve(this.threads), folder);
     if (kept.length === 0 && inside && !inside.startsWith("..") && existsSync(folder)) {
-      if (options.scratch || readdirSync(folder).every((name) => name === SETTINGS))
+      if (options.scratch || readdirSync(folder).every((name) => name === SETTINGS || name === TMP))
         await rm(folder, { recursive: true, force: true });
     }
     return kept;

@@ -1,4 +1,5 @@
 import type { HelperKind, Role } from "../shared/contracts.ts";
+import { TMP } from "./repos.ts";
 import type { Helper, Thread } from "./state.ts";
 
 /** How finished work gets to the default branch on this instance. */
@@ -50,7 +51,8 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 
 ## Repos
 
-- Your folder is \`${folder}\`. It starts empty.
+- Your folder is \`${folder}\`. It starts with only \`tmp/\`.
+${filesRule(folder)}
 - \`${clones}/<repo>\` holds a shared clone of each repo. Read them to find the repos that you need. A clone can be behind the remote. Never change a file, a branch or a commit in a clone.
 - Call \`add_repo\` before the first change to a repo. It makes a git worktree in your folder, on your branch. Read the AGENTS.md or CLAUDE.md of the repo before you change it.
 - Add a repo only when you must change it. Other threads can change the same repo at the same time.
@@ -68,7 +70,7 @@ Then size the work. Continue without a sign-off if it is small. Get a sign-off o
 ${merge === "push" || role === "parent" ? "" : "- A review by a person can take days. End your turn while you wait.\n"}${MERGE[merge]}
 - ${merge === "push" ? "\`land\` follows CI and the live check for you" : "After the merge, follow CI and the deploy to the end with \`wait_for\`"}. Then prove that the change works in the live system. A green pipeline is not enough.
 - If a test fails and then passes on the same code, it is flaky. Do not run it again and go on. Find the cause and repair it in this thread. If the repair is large, add a task with the name of the test and its output, and tell the user. Never skip the test, and never add a retry.
-- When you change how a page looks, call \`screenshots\` before and after the change, and show the user the pictures. After a deploy of a site, call it with the stage \`check\` on the live pages. For a page that needs a login, give it the test sign-in of a local server. If the repo has none, say so in your report and name the pages that nobody checked.
+- When you change how a page looks, call \`screenshots\` before and after the change, and show the user the pictures. If a page needs a state that a URL cannot open, show the pictures of the test run of the repo instead. After a deploy of a site, call it with the stage \`check\` on the live pages. For a page that needs a login, give it the test sign-in of a local server. If the repo has none, say so in your report and name the pages that nobody checked.
 - The pipelines deploy. Do not deploy by hand, unless the user tells you to fix something that way.
 
 ## Ask first
@@ -134,9 +136,14 @@ function researchRules(folder: string): string {
 - If you have the \`name_thread\` tool, call it first, with a title of 2 to 5 words.
 - Write the findings in \`${folder}/findings.md\`. The first line is \`# \` and a title of 2 to 5 words. Then start with the answer. Give a source for each claim. Say what you could not confirm.
 ${SOURCES}
+${filesRule(folder)}
 - If a blocked site holds the answer, give the user a complete prompt to paste into the Gemini app. Continue with the answer that the user brings back.
 - Do not change a repo.
 - When the user is satisfied, call \`close_thread\` with the findings as the result. If you do not have that tool, tell the user to type \`/close-thread\`. The findings then go to the thread that asked.`;
+}
+
+function filesRule(folder: string): string {
+  return `- Put temporary files, such as pictures, logs and test builds, in \`${folder}/${TMP}\`, not in \`/tmp\` or another scratch folder. The user is on another computer and sees only files in \`${folder}\`, through Paseo. To show a picture, write \`![label](${folder}/${TMP}/name.png)\` in your message. Paseo caches a picture by its path, so give a changed picture a new name. To show another file, link the file with its full path, not its folder. If a file is outside, copy it in first. The close of the thread deletes the folder.`;
 }
 
 /** The first message of a thread. */
@@ -172,8 +179,8 @@ FIX: ASK (it is not clear what is right. Put the question, the options and your 
 ${SOURCES}`,
 };
 
-export function helperPrompt(kind: HelperKind, prompt: string): string {
-  return `${HELPER[kind]}\n\nYour last message is your report. The agent that asked sees only that message.\n\n---\n\n${prompt}`;
+export function helperPrompt(kind: HelperKind, prompt: string, folder: string): string {
+  return `${HELPER[kind]}\n\n${filesRule(folder)}\n- If you made pictures that the user must see, put their picture lines in your report.\n\nYour last message is your report. The agent that asked sees only that message.\n\n---\n\n${prompt}`;
 }
 
 /** The task of a `fix` helper. */

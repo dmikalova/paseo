@@ -732,7 +732,7 @@ export class Engine {
       thread: threadId,
       kind: input.kind,
       title: input.title.slice(0, 70),
-      prompt: prompts.helperPrompt(input.kind, input.prompt),
+      prompt: prompts.helperPrompt(input.kind, input.prompt, folder),
       cwd: input.repo ? `${folder}/${input.repo}` : folder,
       profile: profile.id,
       provider: profile.provider,

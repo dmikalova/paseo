@@ -8,7 +8,7 @@ import { nest } from "../shared/nest.ts";
 import { Engine, finalText, type EngineOptions } from "./engine.ts";
 import type { RunResult } from "./exec.ts";
 import type { CiState, LandStep, RepoState } from "./repos.ts";
-import { fixVerdict, mayClose, threadPrompt } from "./prompts.ts";
+import { fixVerdict, helperPrompt, mayClose, threadPrompt } from "./prompts.ts";
 import { addUsage, Store } from "./state.ts";
 import { threadTools } from "./tools.ts";
 
@@ -404,6 +404,14 @@ test("a thread builds and commits all the pieces before the review", () => {
       steps.toSorted((a, b) => a - b),
     );
   }
+});
+
+test("threads and helpers keep their files where the user can open them", () => {
+  const base = { folder: "/f", clones: "/c", merge: "push", cards: true } as const;
+  const rule = /in `\/f\/tmp`, not in `\/tmp`[\s\S]*!\[label\]\(\/f\/tmp\/name\.png\)/;
+  for (const role of ["item", "parent", "research"] as const)
+    assert.match(threadPrompt({ ...base, role }), rule);
+  assert.match(helperPrompt("worker", "p", "/f"), rule);
 });
 
 test("the prompt names the question tool only when the agent has it", () => {

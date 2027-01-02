@@ -38,7 +38,9 @@ test("the after stage puts a local page next to the live page with the same path
   assert.match(await take("before", "https://example.com/decks?q=1"), /saved/);
   world.look = "new";
   const text = await take("after", "http://localhost:8080/decks?q=1");
-  const paths = [...text.matchAll(/!\[[^\]]*\]\((screenshots\/[^)]+)\)/g)].map((match) => match[1]);
+  const paths = [...text.matchAll(/!\[[^\]]*\]\((tmp\/screenshots\/[^)]+)\)/g)].map(
+    (match) => match[1],
+  );
   assert.equal(paths.length, 2);
   for (const path of paths) assert.ok(existsSync(join(folder, path)));
   for (const sheet of world.sheets) assert.match(sheet, /Before[\s\S]*After/);
@@ -52,7 +54,7 @@ test("an equal page gives no picture, and a page without a before gives one", as
   assert.deepEqual(world.sheets, []);
   assert.match(await take("after", "http://localhost/b"), /no picture from before/);
   assert.doesNotMatch(world.sheets[0], /Before/);
-  assert.equal(readdirSync(join(folder, "screenshots")).length, 4);
+  assert.equal(readdirSync(join(folder, "tmp", "screenshots")).length, 4);
 });
 
 test("a redirect and a failed page show in the text, and the browser always closes", async () => {
@@ -79,7 +81,7 @@ test("the check stage reports the problems and keeps no picture", async () => {
   assert.match(await take("check", "http://localhost/a"), /phone: no problems/);
   problems.push("GET http://localhost/x.js: HTTP 404");
   assert.match(await take("check", "http://localhost/a"), /desktop:\n {2}- GET .*HTTP 404/);
-  assert.deepEqual(readdirSync(join(folder, "screenshots")), []);
+  assert.deepEqual(readdirSync(join(folder, "tmp", "screenshots")), []);
 });
 
 test("the sign-in page opens first, and its failure stops the check", async () => {
